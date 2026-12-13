@@ -1,4 +1,3 @@
-
 (function () {
   "use strict";
 
@@ -23,7 +22,53 @@
     },
 
     getClient() {
+      if (!this.client) {
+        throw new Error("Supabase client is not initialized.");
+      }
+
       return this.client;
+    },
+
+    async signUp(email, password) {
+      const { data, error } = await this.getClient().auth.signUp({
+        email,
+        password
+      });
+
+      if (error) throw error;
+      return data;
+    },
+
+    async signIn(email, password) {
+      const { data, error } = await this.getClient().auth.signInWithPassword({
+        email,
+        password
+      });
+
+      if (error) throw error;
+      return data;
+    },
+
+    async signOut() {
+      const { error } = await this.getClient().auth.signOut();
+
+      if (error) throw error;
+    },
+
+    async getUser() {
+  const { data, error } = await this.getClient().auth.getUser();
+
+  if (error?.name === "AuthSessionMissingError") {
+    return null;
+  }
+
+  if (error) throw error;
+  return data.user;
+},
+
+    onAuthStateChange(callback) {
+      const { data } = this.getClient().auth.onAuthStateChange(callback);
+      return data.subscription;
     }
   };
 

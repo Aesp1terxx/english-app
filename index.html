@@ -30,6 +30,23 @@ nav button.on{background:var(--acc);color:var(--ai,#1f261d)}
 details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 .bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
 </style></head><body>
+<div id="auth-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:#f5f1e9; align-items:center; justify-content:center; padding:20px;">
+  <div class="c" style="width:100%; max-width:380px; padding:28px;">
+    <h2 style="text-align:center;">English · B2</h2>
+    <p style="text-align:center;">Твой личный тренер английского</p>
+
+    <label for="auth-email">Email</label>
+    <input id="auth-email" type="email" autocomplete="email" placeholder="name@example.com" style="width:100%; margin:8px 0 16px;">
+
+    <label for="auth-password">Пароль</label>
+    <input id="auth-password" type="password" autocomplete="current-password" placeholder="Не менее 6 символов" style="width:100%; margin:8px 0 16px;">
+
+    <button id="auth-signin" class="p" style="width:100%; margin-bottom:10px;">Войти</button>
+    <button id="auth-signup" class="s" style="width:100%;">Зарегистрироваться</button>
+
+    <p id="auth-message" role="status" aria-live="polite" style="margin-top:16px; text-align:center;"></p>
+  </div>
+</div>
 <h1><span>English · B2</span><span><button id="gear" aria-label="Темы">🎨</button></span></h1>
 <div id="theme" class="c" hidden>
 <h2>Theme Studio</h2>
@@ -63,7 +80,7 @@ const UN=[["Unit 1 · Present tenses, questions",["Stative verbs (know, want, be
 let S={cards:[],errors:[],notes:[],theme:"bento",tab:"today"},ref=null,tmr,ses=null,SAMPLE=null,DICT=null;
 const $=s=>document.querySelector(s),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
 try{const l=localStorage.getItem("eng");if(l)S={...S,...JSON.parse(l)}}catch(e){}
-function save(){try{localStorage.setItem("eng",JSON.stringify(S))}catch(e){}clearTimeout(tmr);tmr=setTimeout(async()=>{try{if(ref)await ref.set({json:JSON.stringify(S)})}catch(e){}},600)}
+function save(){try{localStorage.setItem("eng",JSON.stringify(S))}catch(e){}}
 function theme(){const r=document.documentElement;r.dataset.theme=S.theme==="bento"?"":S.theme;let w="";try{w=localStorage.getItem("eng-wall")||""}catch(e){}document.body.style.backgroundImage=S.theme==="wall"&&w?w:(S.theme==="sage"?"linear-gradient(160deg,#8da086,#5f7358)":"")}
 async function ask(p,box){box.textContent="Думаю…";try{SAMPLE=SAMPLE||await claude.use("sample");if(!SAMPLE){box.textContent="ИИ доступен только внутри Claude (откройте ссылку в приложении Claude).";return null}const r=await SAMPLE(p+"\nОтвечай по-русски, кратко, примеры на английском.",{modelTier:"quick"});box.textContent=r.text;return r.text}catch(e){box.textContent="Не получилось: "+(e.message||e.code||"ошибка");return null}}
 function addCard(f,b){S.cards.push({id:uid(),f,b,due:today(),ivl:0,ease:2.3});save()}
@@ -133,5 +150,105 @@ function vFile(){ITEMS=[];const cur=S.cur||"4A",L=LES.find(l=>l[0]===cur);let h=
 function vPre(){ITEMS=[];const L=LES.find(l=>l[0]===(S.cur||"4A")),er=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5),cn=[0,1,2,3,6,7,8,9].flatMap(i=>SEEDV[i][1].split("\n")).sort(()=>Math.random()-.5).slice(0,5);$("#v").innerHTML=`<div class="c"><button data-bk="1">← Назад</button><h2>Перед уроком · 15 мин</h2><div class="m">Шаг 1 · 5 мин</div><h2>${L[0]} · ${esc(L[1])}</h2>${lesBody(L,1)}</div><div class="c"><h2>Шаг 2 · 5 мин: мои ошибки</h2>${er.length?er.map(e=>`<div>${esc(e.w)} → <b>${esc(e.r)}</b> <span class="pill">×${e.n}</span></div>`).join(""):'<div class="m">Банк ошибок пуст: добавь через Inbox после урока.</div>'}</div><div class="c"><h2>Шаг 3 · 5 мин: связки B1+</h2>${cn.map(x=>{const[p,q]=x.split("|");return `<div><b>${esc(p)}</b> — ${esc(q)}</div>`}).join("")}<div class="m">Задача: использовать каждую минимум раз за урок.</div></div>`;$("#v").onclick=vh}
 const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.createElement("div");b.innerHTML='<button class="p" id="pre" style="width:100%;margin-bottom:10px">Перед уроком (15 мин)</button>';$("#v").prepend(b);$("#pre").onclick=()=>{PRE=true;show()}};
 seed();show();
-(async()=>{try{if(!window.claude)throw 0;const db=await claude.use("db"),us=await claude.use("user");if(!db||!us){$("#sync").textContent="Облако недоступно: данные хранятся только на этом устройстве.";return}const id=await us.id();COL=db.collection("data/users/"+id);ref=COL.doc("state");const s=await ref.get();if(s.exists){const j=JSON.parse(s.data().json);S={...S,...j};S.seeded=j.seeded;seed();show()}else save();$("#sync").textContent="Синхронизация с облаком включена.";loadWall()}catch(e){$("#sync").textContent="Облако недоступно: данные хранятся только на этом устройстве."}})();
+// SUPABASE AUTH UI
+(function () {
+  const overlay = document.getElementById("auth-overlay");
+  const emailInput = document.getElementById("auth-email");
+  const passwordInput = document.getElementById("auth-password");
+  const message = document.getElementById("auth-message");
+
+  const signInButton = document.getElementById("auth-signin");
+  const signUpButton = document.getElementById("auth-signup");
+
+  function showMessage(text, isError = false) {
+    message.textContent = text;
+    message.style.color = isError ? "#c0392b" : "inherit";
+  }
+
+  function showAuth() {
+    overlay.style.display = "flex";
+  }
+
+  function hideAuth() {
+    overlay.style.display = "none";
+  }
+
+  async function initAuth() {
+    try {
+      window.supabaseStore.init();
+
+      const user = await window.supabaseStore.getUser();
+
+      if (user) {
+        hideAuth();
+      } else {
+        showAuth();
+      }
+    } catch (error) {
+      console.error("Auth initialization error:", error);
+      showMessage("Не удалось проверить вход. Обнови страницу.", true);
+      showAuth();
+    }
+  }
+
+  signUpButton.addEventListener("click", async () => {
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+
+    if (!email || !password) {
+      showMessage("Заполни email и пароль.", true);
+      return;
+    }
+
+    if (password.length < 6) {
+      showMessage("Пароль должен содержать минимум 6 символов.", true);
+      return;
+    }
+
+    signUpButton.disabled = true;
+    showMessage("Регистрируем аккаунт...");
+
+    try {
+      const data = await window.supabaseStore.signUp(email, password);
+
+      if (data.session) {
+        hideAuth();
+        showMessage("Регистрация успешна!");
+      } else {
+        showMessage("Проверь почту и подтверди регистрацию.");
+      }
+    } catch (error) {
+      console.error("Registration error:", error);
+      showMessage(error.message || "Ошибка регистрации.", true);
+    } finally {
+      signUpButton.disabled = false;
+    }
+  });
+
+  signInButton.addEventListener("click", async () => {
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+
+    if (!email || !password) {
+      showMessage("Заполни email и пароль.", true);
+      return;
+    }
+
+    signInButton.disabled = true;
+    showMessage("Входим в аккаунт...");
+
+    try {
+      await window.supabaseStore.signIn(email, password);
+      hideAuth();
+      showMessage("Вход выполнен!");
+    } catch (error) {
+      console.error("Login error:", error);
+      showMessage(error.message || "Не удалось войти.", true);
+    } finally {
+      signInButton.disabled = false;
+    }
+  });
+
+  initAuth();
+})();
 </script></body></html>
