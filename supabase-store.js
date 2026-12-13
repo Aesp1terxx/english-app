@@ -4,6 +4,8 @@
   const store = {
     client: null,
 
+    tables: ["flashcards", "notes", "errors"],
+
     init() {
       if (!window.supabase?.createClient) {
         throw new Error("Supabase JS library is not loaded.");
@@ -51,24 +53,196 @@
 
     async signOut() {
       const { error } = await this.getClient().auth.signOut();
-
       if (error) throw error;
     },
 
     async getUser() {
-  const { data, error } = await this.getClient().auth.getUser();
+      const { data, error } = await this.getClient().auth.getUser();
 
-  if (error?.name === "AuthSessionMissingError") {
-    return null;
-  }
+      if (error?.name === "AuthSessionMissingError") {
+        return null;
+      }
 
-  if (error) throw error;
-  return data.user;
-},
+      if (error) throw error;
+      return data.user;
+    },
 
     onAuthStateChange(callback) {
       const { data } = this.getClient().auth.onAuthStateChange(callback);
       return data.subscription;
+    },
+
+    async getRecords(table) {
+      this.checkTable(table);
+
+      const { data, error } = await this.getClient()
+        .from(table)
+        .select("id, legacy_id, data, created_at, updated_at");
+
+      if (error) throw error;
+      return data || [];
+    },
+    async saveRecords(table, records) {
+  this.checkTable(table);
+
+  if (!Array.isArray(records) || records.length === 0) {
+    return [];
+  }
+
+  const user = await this.getUser();
+
+  if (!user) {
+    throw new Error("You must be signed in.");
+  }
+
+  const rows = records.map(record => {
+    if (!record.id) {
+      throw new Error("Every record must have an ID.");
+    }
+
+    return {
+      user_id: user.id,
+      legacy_id: String(record.id),
+      data: record
+    };
+  });
+
+  const { data, error } = await this.getClient()
+    .from(table)
+    .upsert(rows, {
+      onConflict: "user_id,legacy_id"
+    })
+    .select();
+
+  if (error) throw error;
+  return data || [];
+},
+
+
+
+  async saveRecord(table, legacyId, record) {
+      this.checkTable(table);
+
+      if (!legacyId) {
+        throw new Error("Record legacy ID is required.");
+      }
+
+      const user = await this.getUser();
+
+      if (!user) {
+        throw new Error("You must be signed in.");
+      }
+
+      const { data, error } = await this.getClient()
+        .from(table)
+        .upsert(
+          {
+            user_id: user.id,
+            legacy_id: String(legacyId),
+            data: record
+          },
+          {
+            onConflict: "user_id,legacy_id"
+          }
+        )
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+
+    async deleteRecord(table, legacyId) {
+  this.checkTable(table);
+
+  const user = await this.getUser();
+
+  if (!user) {
+    throw new Error("You must be signed in.");
+  }
+
+  const { error } = await this.getClient()
+    .from(table)
+    .delete()
+    .eq("user_id", user.id)
+    .eq("legacy_id", String(legacyId));
+
+  if (error) throw error;
+},
+
+async deleteMissingRecords(table, keepIds) {
+  this.checkTable(table);
+
+  const user = await this.getUser();
+
+  if (!user) {
+    throw new Error("You must be signed in.");
+  }
+
+  let query = this.getClient()
+    .from(table)
+    .delete()
+    .eq("user_id", user.id);
+
+  if (keepIds.length > 0) {
+    query = query.not(
+      "legacy_id",
+      "in",
+      `(${keepIds.map(id => `"${String(id)}"`).join(",")})`
+    );
+  }
+
+  const { error } = await query;
+
+  if (error) throw error;
+},
+
+    async getSettings() {
+      const user = await this.getUser();
+
+      if (!user) {
+        throw new Error("You must be signed in.");
+      }
+
+      const { data, error } = await this.getClient()
+        .from("user_settings")
+        .select("data")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (error) throw error;
+      return data?.data ?? null;
+    },
+
+    async saveSettings(settings) {
+      const user = await this.getUser();
+
+      if (!user) {
+        throw new Error("You must be signed in.");
+      }
+
+      const { data, error } = await this.getClient()
+        .from("user_settings")
+        .upsert(
+          {
+            user_id: user.id,
+            data: settings
+          },
+          {
+            onConflict: "user_id"
+          }
+        )
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+
+    checkTable(table) {
+      if (!this.tables.includes(table)) {
+        throw new Error("Unknown table: " + table);
+      }
     }
   };
 

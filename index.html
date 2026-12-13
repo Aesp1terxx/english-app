@@ -29,6 +29,13 @@ nav button.on{background:var(--acc);color:var(--ai,#1f261d)}
 .out{white-space:pre-wrap;background:rgba(143,165,139,.18);border-radius:16px;padding:10px;margin-top:8px}
 details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 .bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.cards-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.flashcard-face{width:100%;min-height:190px;border-radius:22px;padding:24px;text-align:center;white-space:pre-wrap;font-size:22px;overflow-wrap:anywhere}
+.flashcard-face small{display:block;color:var(--mute);font-size:13px;margin-bottom:12px}
+.cards-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.cards-list .c{min-width:0;margin:0}
+.cards-list .row{margin-bottom:0}
+@media(max-width:440px){nav button{font-size:10px;padding:6px 1px}}
 </style></head><body>
 <div id="auth-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:#f5f1e9; align-items:center; justify-content:center; padding:20px;">
   <div class="c" style="width:100%; max-width:380px; padding:28px;">
@@ -63,7 +70,7 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <script src="supabase-store.js"></script>
 
 <script>
-const TABS=[["today","Today"],["notes","Notes"],["speak","Speaking"],["file","English File"],["inbox","Inbox"]];
+const TABS=[["today","Today"],["cards","Карточки"],["notes","Notes"],["speak","Speaking"],["file","English File"],["inbox","Inbox"]];
 const SW=[["because",["since","as","given that","due to (+noun)"],"Since it was late, we left."],["I think",["In my opinion","As far as I’m concerned","I’d say","It seems to me that"],"In my opinion, it’s too risky."],["but",["however","although","even though","whereas","yet"],"Although it was cheap, I didn’t buy it."],["very",["extremely","incredibly","really (+adj)","pretty"],"The film was incredibly boring."],["good",["great","excellent","impressive","worthwhile","decent"],"It was a really worthwhile trip."],["bad",["awful","terrible","disappointing","poor"],"The service was disappointing."],["a lot of",["plenty of","loads of","a great deal of","numerous (+plural)"],"There’s plenty of time."],["and then",["after that","afterwards","eventually","the next thing I knew"],"Eventually, we found a taxi."],["I don’t know",["I’m not sure","I have no idea","It’s hard to say","I haven’t made up my mind"],"It’s hard to say, to be honest."],["interesting",["fascinating","thought-provoking","engaging","intriguing"],"It was a fascinating story."]];
 const LINK=["On the one hand… on the other hand","As a result","For instance","To be honest","What I mean is","That said","In addition","Mind you","As far as I can tell","The main reason is that","Having said that","Come to think of it"];
 const TOP=["A time you changed your mind","Your ideal weekend","Technology: help or harm?","A difficult decision","Living in a city vs. a village","A skill you’d like to learn","A memorable trip","Social media and teenagers"];
@@ -80,14 +87,82 @@ const UN=[["Unit 1 · Present tenses, questions",["Stative verbs (know, want, be
 let S={cards:[],errors:[],notes:[],theme:"bento",tab:"today"},ref=null,tmr,ses=null,SAMPLE=null,DICT=null;
 const $=s=>document.querySelector(s),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
 try{const l=localStorage.getItem("eng");if(l)S={...S,...JSON.parse(l)}}catch(e){}
-function save(){try{localStorage.setItem("eng",JSON.stringify(S))}catch(e){}}
+let cloudSyncTimer = null;
+let cloudSyncReady = false;
+let cloudSyncRunning = false;
+let cloudSyncPending = false;
+let cloudSyncError = false;
+
+function save() {
+  try {
+    localStorage.setItem("eng", JSON.stringify(S));
+  } catch (e) {
+    console.error("Local save error:", e);
+  }
+
+  if (!cloudSyncReady) return;
+
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(syncToCloud, 1000);
+}
+
+async function syncToCloud() {
+  if (!cloudSyncReady) return;
+
+if (cloudSyncRunning) {
+  cloudSyncPending = true;
+  return;
+}
+
+  cloudSyncRunning = true;
+
+  try {
+    const store = window.supabaseStore;
+
+    await Promise.all([
+      store.saveRecords("flashcards", S.cards),
+      store.saveRecords("notes", S.notes),
+      store.saveRecords("errors", S.errors),
+      store.saveSettings({
+        theme: S.theme,
+        tab: S.tab,
+        cur: S.cur,
+        seeded: S.seeded,
+        ui: S.ui
+      })
+    ]);
+
+    await Promise.all([
+      store.deleteMissingRecords("flashcards", S.cards.map(x => x.id)),
+      store.deleteMissingRecords("notes", S.notes.map(x => x.id)),
+      store.deleteMissingRecords("errors", S.errors.map(x => x.id))
+    ]);
+
+    cloudSyncError = false;
+  } catch (error) {
+    console.error("Cloud sync error:", error);
+    cloudSyncError = true;
+  }
+  cloudSyncRunning = false;
+
+if (cloudSyncPending) {
+  cloudSyncPending = false;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(syncToCloud, 300);
+}
+  if (S.tab === "cards") renderCardsContent();
+  }
 function theme(){const r=document.documentElement;r.dataset.theme=S.theme==="bento"?"":S.theme;let w="";try{w=localStorage.getItem("eng-wall")||""}catch(e){}document.body.style.backgroundImage=S.theme==="wall"&&w?w:(S.theme==="sage"?"linear-gradient(160deg,#8da086,#5f7358)":"")}
 async function ask(p,box){box.textContent="Думаю…";try{SAMPLE=SAMPLE||await claude.use("sample");if(!SAMPLE){box.textContent="ИИ доступен только внутри Claude (откройте ссылку в приложении Claude).";return null}const r=await SAMPLE(p+"\nОтвечай по-русски, кратко, примеры на английском.",{modelTier:"quick"});box.textContent=r.text;return r.text}catch(e){box.textContent="Не получилось: "+(e.message||e.code||"ошибка");return null}}
-function addCard(f,b){S.cards.push({id:uid(),f,b,due:today(),ivl:0,ease:2.3});save()}
+let cardsUi={query:"",filter:"all",mode:"study",deck:null,index:0,flipped:false};
+function cardTextKey(value){return String(value??"").trim().replace(/\s+/g," ").toLowerCase()}
+function newCardId(){let id=uid();while(S.cards.some(card=>card&&card.id===id))id=uid();return id}
+function hasCard(f,b){const front=cardTextKey(f),back=cardTextKey(b);return S.cards.some(c=>c&&cardTextKey(c.f)===front&&cardTextKey(c.b)===back)}
+function addCard(f,b){if(hasCard(f,b))return false;S.cards.push({id:newCardId(),f,b,due:today(),ivl:0,ease:2.3});cardsUi.deck=null;save();return true}
 function addErr(w,r,u,t){const x=S.errors.find(e=>e.w===w);if(x)x.n++;else S.errors.push({id:uid(),w,r,u:u||"",t:t||"",n:1});save()}
 const dueCards=()=>S.cards.filter(c=>c.due<=today());
 function nav(){$("#nav").innerHTML=TABS.map(([k,n])=>`<button class="${S.tab===k?"on":""}" data-k="${k}">${n}</button>`).join("")}
-function show(){nav();({today:vToday,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox})[S.tab]();theme()}
+function show(){nav();({today:vToday,cards:vCards,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox})[S.tab]();theme()}
 let rv=null;
 function vToday(){const d=dueCards(),mem=S.cards.filter(c=>c.ivl>=21).length,tot=S.cards.length||1,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5);
 $("#v").innerHTML=`<div class="g"><div class="c"><div class="m">К повторению</div><div class="big">${d.length}</div></div><div class="c"><div class="m">Ошибок в банке</div><div class="big">${S.errors.length}</div></div><div class="c"><div class="m">Карточек</div><div class="big">${S.cards.length}</div></div></div>
@@ -98,12 +173,23 @@ rev()}
 function rev(){const d=dueCards().slice(0,12),b=$("#rev");if(!b)return;if(!d.length){b.innerHTML='<div class="m">На сегодня всё. Добавь слова через Inbox или Notes.</div>';return}
 const c=d[0];b.innerHTML=`<div style="font-size:20px;margin:6px 0">${esc(c.f)}</div><div id="bk" class="out" hidden>${esc(c.b)}</div><div class="row" id="rt"><button class="p" id="sh">Показать ответ</button></div><div class="m">Осталось: ${d.length}</div>`;
 $("#sh").onclick=()=>{$("#bk").hidden=false;$("#rt").innerHTML=`<button data-r="0">Забыла</button><button data-r="1" class="s">Трудно</button><button data-r="2" class="p">Помню</button>`;$("#rt").onclick=e=>{const r=e.target.dataset.r;if(r==null)return;if(r==="0"){c.ivl=0;c.due=today()}else{c.ivl=c.ivl?Math.round(c.ivl*c.ease*(r==="1"?.8:1.3)):(r==="1"?1:3);c.due=today()+c.ivl}save();vToday()}}}
+function cardIsDue(card){const due=Number(card.due);return !Number.isFinite(due)||due<=today()}
+function cardStatus(card){if(cardIsDue(card))return "К повторению";if(Number(card.ivl)>=21)return "Изучена";return "В процессе"}
+function filteredCardEntries(){const query=cardTextKey(cardsUi.query),filter=cardsUi.filter;return S.cards.map((card,index)=>({card,index})).filter(({card})=>{if(!card||typeof card!=="object")return false;const matchesText=!query||cardTextKey(card.f).includes(query)||cardTextKey(card.b).includes(query);if(!matchesText)return false;if(filter==="due")return cardIsDue(card);if(filter==="learned")return Number(card.ivl)>=21;if(filter==="upcoming")return !cardIsDue(card)&&Number(card.ivl)<21;return true})}
+function refreshCardsDeck(resetIndex){cardsUi.deck=filteredCardEntries();if(resetIndex)cardsUi.index=0;else cardsUi.index=Math.max(0,Math.min(cardsUi.index,cardsUi.deck.length-1));cardsUi.flipped=false}
+function renderCardsContent(){const content=$("#cards-content");if(!content)return;if(!Array.isArray(S.cards)){content.innerHTML='<div class="m" role="alert">Не удалось загрузить список карточек.</div>';return}if(!cardsUi.deck)refreshCardsDeck(true);const all=S.cards,entries=filteredCardEntries(),learned=all.filter(card=>card&&Number(card.ivl)>=21).length,completion=all.length?Math.round(learned/all.length*100):0;let html=cloudSyncError?'<p class="m" role="alert">Не удалось синхронизировать изменения. Они сохранены на устройстве; повторите позже.</p>':"";html+=`<div class="m">Изучено: ${learned} из ${all.length}</div><div class="bar" role="progressbar" aria-label="Доля изученных карточек" aria-valuemin="0" aria-valuemax="${all.length||1}" aria-valuenow="${learned}"><i style="width:${completion}%"></i></div>`;
+if(!all.length){content.innerHTML=html+'<div class="c"><p>Пока нет карточек. Добавь их через Notes, English File или Inbox.</p></div>';return}
+if(!entries.length){content.innerHTML=html+'<div class="c"><p>Поиск или фильтр не нашли карточек.</p></div>';return}
+if(cardsUi.mode==="list"){html+=`<p class="m">Найдено карточек: ${entries.length}</p><div class="cards-list">${entries.map(({card,index})=>`<article class="c"><div class="row"><span class="pill">${esc(cardStatus(card))}</span><span class="m">Интервал: ${Number(card.ivl)||0} дн.</span></div><h3>${esc(card.f||"Без вопроса")}</h3><details><summary>Показать ответ</summary><div class="out">${esc(card.b||"Без ответа")}</div></details><div class="row"><button class="p" data-card-action="learn" data-card-index="${index}">Изучена</button><button class="s" data-card-action="review" data-card-index="${index}">Повторить</button></div></article>`).join("")}</div>`;content.innerHTML=html;return}
+const deck=cardsUi.deck||[],position=Math.min(cardsUi.index,deck.length-1),entry=deck[position],card=entry.card,progress=Math.round((position+1)/deck.length*100);html+=`<div class="row"><span class="m">Карточка ${position+1} из ${deck.length}</span><span class="pill">${esc(cardStatus(card))}</span></div><div class="bar" role="progressbar" aria-label="Прогресс просмотра карточек" aria-valuemin="1" aria-valuemax="${deck.length}" aria-valuenow="${position+1}"><i style="width:${progress}%"></i></div><button class="flashcard-face" data-card-action="flip" aria-label="Перевернуть карточку"><small>${cardsUi.flipped?"Ответ":"Вопрос"}</small>${esc(cardsUi.flipped?(card.b||"Без ответа"):(card.f||"Без вопроса"))}</button><div class="row"><button data-card-action="previous" ${position===0?"disabled":""}>Предыдущая</button><button data-card-action="flip">Перевернуть</button><button data-card-action="next" ${position===deck.length-1?"disabled":""}>Следующая</button><button data-card-action="shuffle">Перемешать</button></div><div class="row"><button class="p" data-card-action="learn" data-card-index="${entry.index}">Отметить изученной</button><button class="s" data-card-action="review" data-card-index="${entry.index}">Требует повторения</button></div>`;content.innerHTML=html}
+function handleCardsAction(event){const button=event.target.closest("[data-card-action]");if(!button)return;const action=button.dataset.cardAction;if(action==="flip"){cardsUi.flipped=!cardsUi.flipped;renderCardsContent();return}if(action==="previous"||action==="next"){const deck=cardsUi.deck||[];cardsUi.index=Math.max(0,Math.min(cardsUi.index+(action==="next"?1:-1),deck.length-1));cardsUi.flipped=false;renderCardsContent();return}if(action==="shuffle"){cardsUi.deck=filteredCardEntries();for(let i=cardsUi.deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[cardsUi.deck[i],cardsUi.deck[j]]=[cardsUi.deck[j],cardsUi.deck[i]]}cardsUi.index=0;cardsUi.flipped=false;renderCardsContent();return}if(action==="learn"||action==="review"){const card=S.cards[Number(button.dataset.cardIndex)];if(!card)return;if(action==="learn"){card.ivl=Math.max(21,Number(card.ivl)||0);const due=Number(card.due);card.due=Math.max(Number.isFinite(due)?due:today(),today()+card.ivl)}else{card.ivl=0;card.due=today()}save();refreshCardsDeck(false);renderCardsContent()}}
+function vCards(){if(!Array.isArray(S.cards)){$("#v").innerHTML='<div class="c"><h2>Карточки</h2><p class="m" role="alert">Не удалось загрузить список карточек.</p></div>';return}refreshCardsDeck(true);$("#v").innerHTML=`<div class="c"><h2>Карточки</h2><p class="m">Поиск работает по вопросу и ответу. Фильтр использует сроки повторения и интервалы из карточек.</p><div class="cards-controls"><label>Поиск<input id="cards-search" type="search" value="${esc(cardsUi.query)}" placeholder="Слово или перевод"></label><label>Фильтр<select id="cards-filter"><option value="all">Все карточки</option><option value="due">К повторению</option><option value="learned">Изученные</option><option value="upcoming">В очереди</option></select></label></div><div class="row" id="cards-modes"><button data-cards-mode="study">Изучение</button><button data-cards-mode="list">Все карточки</button></div><div id="cards-content" aria-live="polite"></div></div>`;$("#cards-search").value=cardsUi.query;$("#cards-filter").value=cardsUi.filter;$("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(button=>{button.setAttribute("aria-pressed",String(button.dataset.cardsMode===cardsUi.mode));if(button.dataset.cardsMode===cardsUi.mode)button.classList.add("p")});$("#cards-search").oninput=event=>{cardsUi.query=event.target.value;refreshCardsDeck(true);renderCardsContent()};$("#cards-filter").onchange=event=>{cardsUi.filter=event.target.value;refreshCardsDeck(true);renderCardsContent()};$("#cards-modes").onclick=event=>{const button=event.target.closest("[data-cards-mode]");if(!button)return;cardsUi.mode=button.dataset.cardsMode;$("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(item=>{item.setAttribute("aria-pressed",String(item===button));item.classList.toggle("p",item===button)});renderCardsContent()};$("#cards-content").onclick=handleCardsAction;renderCardsContent()}
 function vNotes(){$("#v").innerHTML=`<div class="c"><h2>Заметка / текст</h2><textarea id="nt" rows="6" placeholder="Вставь правило или пиши стилусом (Samsung переведёт рукопись в текст). Выдели кусок и нажми кнопку."></textarea>
 <div class="row"><button class="p" id="ai">Спросить ИИ</button><button class="s" id="tc">В карточки</button><button id="sn">Сохранить заметку</button></div><div id="ao" class="out" hidden></div></div>
 <div class="c"><h2>Мои заметки</h2>${S.notes.map(n=>`<details><summary>${esc(n.t.slice(0,50))}</summary><div style="white-space:pre-wrap">${esc(n.t)}</div><button data-d="${n.id}">Удалить</button></details>`).join("")||'<div class="m">Пока нет заметок.</div>'}</div>`;
 const sel=()=>{const t=$("#nt");return t.value.slice(t.selectionStart,t.selectionEnd).trim()||t.value.trim()};
 $("#ai").onclick=()=>{const s=sel();if(!s)return;$("#ao").hidden=false;ask(`Я учу английский (B1→B2). Объясни нюансы этого фрагмента, исключения и 2 примера:\n${s}`,$("#ao"))};
-$("#tc").onclick=async()=>{const s=sel();if(!s)return;$("#ao").hidden=false;const a=await ask(`Сделай ответ для карточки (максимум 2 строки: перевод/смысл + пример) для: ${s}`,$("#ao"));if(a){addCard(s,a);$("#ao").textContent+="\n✓ Добавлено в карточки"}};
+$("#tc").onclick=async()=>{const s=sel();if(!s)return;$("#ao").hidden=false;const a=await ask(`Сделай ответ для карточки (максимум 2 строки: перевод/смысл + пример) для: ${s}`,$("#ao"));if(a){const added=addCard(s,a);$("#ao").textContent+=added?"\n✓ Добавлено в карточки":"\nТакая карточка уже есть"}};
 $("#sn").onclick=()=>{const t=$("#nt").value.trim();if(t){S.notes.unshift({id:uid(),t});save();vNotes()}};
 $("#v").onclick=e=>{const d=e.target.dataset.d;if(d){S.notes=S.notes.filter(n=>n.id!==d);save();vNotes()}}}
 let sw=0,tp=null;
@@ -117,9 +203,9 @@ $("#mic").onclick=async()=>{try{DICT=DICT||await claude.use("dictation");if(!DIC
 et()}
 function et(){const b=$("#et");if(!S.errors.length){b.innerHTML='<div class="m">Банк пуст. Добавь ошибки через Inbox.</div>';return}const e=S.errors[Math.floor(Math.random()*S.errors.length)];b.innerHTML=`<div>Исправь: <b>${esc(e.w)}</b></div><div class="row"><button id="rv">Ответ</button><button id="nq">Другая</button></div><div id="ra" class="out" hidden>${esc(e.r)}\n${esc(e.u)}</div>`;$("#rv").onclick=()=>$("#ra").hidden=false;$("#nq").onclick=et}
 function vFile(){$("#v").innerHTML=`<div class="c"><h2>Oxford English File Intermediate Plus</h2><div class="m">Ориентир по темам B1+, названия модулей сверь с оглавлением своего учебника. Кнопка «ИИ» дополнит выжимку по твоему модулю.</div></div>`+UN.map((u,i)=>`<div class="c"><details><summary>${esc(u[0])}</summary><div style="margin-top:8px"><b>Освежить перед уроком</b><ul>${u[1].map(r=>`<li>${esc(r)}</li>`).join("")}</ul><b>Топ-10 для Speaking</b><div>${u[2].map(w=>`<span class="pill">${esc(w)}</span>`).join("")}</div><div class="row"><button data-u="${i}" class="p">В карточки</button><button data-a="${i}">ИИ: дополнить</button></div><div class="out" id="uo${i}" hidden></div></div></details></div>`).join("");
-$("#v").onclick=async e=>{const d=e.target.dataset;if(d.u!=null){UN[d.u][2].forEach(w=>addCard(w,"Придумай предложение: "+UN[d.u][0]));e.target.textContent="✓ Добавлено"}if(d.a!=null){const o=$("#uo"+d.a);o.hidden=false;ask(`Учебник Oxford English File Intermediate Plus, ${UN[d.a][0]}. Дай 3 исключения по грамматике и 10 разговорных конструкций B2 для speaking.`,o)}}}
+$("#v").onclick=async e=>{const d=e.target.dataset;if(d.u!=null){let added=0,existing=0;UN[d.u][2].forEach(w=>{if(addCard(w,"Придумай предложение: "+UN[d.u][0]))added++;else existing++});e.target.textContent=existing?`Добавлено ${added}, уже было ${existing}`:"✓ Добавлено"}if(d.a!=null){const o=$("#uo"+d.a);o.hidden=false;ask(`Учебник Oxford English File Intermediate Plus, ${UN[d.a][0]}. Дай 3 исключения по грамматике и 10 разговорных конструкций B2 для speaking.`,o)}}}
 function vInbox(){$("#v").innerHTML=`<div class="c"><h2>Inbox</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
-$("#go").onclick=()=>{let e=0,c=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){addCard(p[0],p.slice(1).join("\n"));c++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}.`;$("#ib").value=""}}
+$("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){if(addCard(p[0],p.slice(1).join("\n")))c++;else duplicateCards++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}${duplicateCards?`, повторов пропущено ${duplicateCards}`:""}.`;$("#ib").value=""}}
 $("#nav").onclick=e=>{const k=e.target.dataset.k;if(k){S.tab=k;save();show()}};
 $("#gear").onclick=()=>$("#theme").hidden=!$("#theme").hidden;
 $("#theme").onclick=e=>{const t=e.target.dataset.t;if(t){S.theme=t;save();theme()}};
@@ -136,7 +222,7 @@ const SEEDV=[["1. Добавление мысли","Also|также\nMoreover|б
 const PIT={"However":"⚠ After However — запятая; это не соединяет два предложения без точки","although":"⚠ although + целое предложение (не + noun); although … but ✗","due to":"⚠ due to + существительное; перед предложением → because","I’m into it":"⚠ be into + noun / -ing","I’m interested in":"⚠ interested IN + -ing","I’m fond of":"⚠ fond OF + -ing","I spend a lot of time":"⚠ spend time + -ing (не to do)","Besides":"⚠ besides = кроме того; beside = рядом","People tend to…":"⚠ tend to + V","Personally, I prefer…":"⚠ prefer + -ing / to + V; prefer A to B","since":"⚠ since в начале предложения = так как; since + точка времени — другое значение"};
 const SEEDN=[["Passive voice","BE + V3. Важно не кто делает, а что сделано.\nPresent: am/is/are + V3 · Past: was/were + V3 · Present Perfect: have/has been + V3 · Future: will be + V3 · Continuous: is being + V3.\n⚠ The homework has done ✗ → has been done ✓. by — только если важно, кто: directed by Nolan.\nЧасто: books, films, homework, languages, songs."],["Relative clauses","who — люди; which — предметы/животные; that — люди и предметы; whose — чей; where — где; when — когда.\n⚠ who/which/that можно опустить, если они НЕ подлежащее: The book I bought ✓, The girl I know ✓. Если после них идёт глагол (The girl who sings) — убрать нельзя.\nDefining (без запятых, нужно для уточнения): The girl who was invited came. Non-defining (запятые, доп. инфо): Elizabeth, who was invited, came.\nwho — оба типа; which — лучше для non-defining; that — только defining."],["Wish / If only","wish / if only + Past Simple — сожаление о настоящем: I wish I could take a selfie. If only — сильнее, чем wish.\nwish / if only + subject + would — хотим изменить поведение/ситуацию, это раздражает: I wish galleries would give more space.\n⚠ Про прошлое — Past Perfect: I wish I had passed my exam (в твоей заметке было passed — для прошлого нужно had passed)."],["Modals","must — обязанность изнутри, лично важно: I must study. mustn’t — ЗАПРЕЩЕНО.\nhave to — приходится (правило, обстоятельства): I have to wake up at 6. don’t have to — не обязательно (можешь, но не обязан).\nneed to — нужно, внутренняя необходимость. don’t need to / needn’t — не нужно.\n⚠ haven’t to ✗: have to — обычный глагол → do/does/did + have to.\ncan — могу сейчас; can’t / cannot (формальнее). could — мог в прошлом / вежливо (Could you help me?) / возможность. may — возможность, формальнее. might — менее уверенно, чем may.\nbe able to — где can нельзя: I will can swim ✗ → I will be able to swim; perfect-времена, gerund (being able to).\nwill — будущее и предсказание: I think it will rain."],["Possessives","’s — для людей; of — между предметами (noun + of + noun).\nСлово на -s: только ’ (workers’ job, students’ work).\nМожно опустить house/home/shop: I go to my parents’.\nTom and Mary’s (общее) ≠ Tom’s and Mary’s (у каждого своё).\nof + притяжательное местоимение / имя / noun + ’s после a/an/this/that."],["with + noun + …","with + noun + V-ing — причина в активе/процессе: With my classmate often lying, I hate her.\nwith + noun + V3 — пассив: With my dish eaten, I felt upset."],["Gerund vs Infinitive","TO + V: цель (I need time to study); после be + прил. (glad to hear); глагол + person (told me to wait); too/enough + прил. (too young to be); would like/love/prefer/hate (I’d like to eat); wh- (I don’t know what to do).\n-ING: подлежащее (Cheating isn’t allowed); после предлогов (best in cheating); spend/waste + time/money (spend money playing); like/love/hate/prefer/don’t mind (I hate studying); not + -ing (I love not having to go).\nV без to: после do/does/did (He didn’t ask); после модальных (should remember); make/let + person (She made me cry).\n⚠ look forward TO и be into — to/into предлоги → дальше -ing."]];
 const SEEDC=[["The homework has ___ done. (passive)","been → has been done (has done ✗)"],["I ___ swim next year (can + will)","will be able to swim (will can ✗)"],["«Тебе не обязательно» — mustn’t или don’t have to?","don’t have to (mustn’t = запрещено)"],["I wish I ___ (can) take a selfie.","could (wish + Past Simple)"],["The girl who I know — можно убрать who?","Да: The girl I know. (who не подлежащее)"],["Elizabeth ___ was invited ___ came — запятые?","Да, non-defining: запятые, that нельзя"],["He made me ___ (cry).","cry — make/let + person + V без to"],["I’m the best ___ cheating.","in — после предлога -ing"],["Tom and Mary’s house — чей?","общий дом; у каждого свой: Tom’s and Mary’s"]];
-function seed(){if(S.seeded)return;let i=0;const mk=(f,b)=>S.cards.push({id:uid(),f,b,due:today()+Math.floor(i++/10),ivl:0,ease:2.3});SEEDV.forEach(s=>s[1].split("\n").forEach(l=>{const[p,q]=l.split("|");mk(p,q+(PIT[p]?"\n"+PIT[p]:""))}));SEEDC.forEach(c=>mk(c[0],c[1]));SEEDV.forEach(s=>S.notes.push({id:uid(),t:s[0]+"\n"+s[1].split("\n").map(x=>x.replace("|"," — ")).join("\n")}));SEEDN.forEach(n=>S.notes.push({id:uid(),t:n[0]+"\n"+n[1]}));S.seeded=1;save()}
+function seed(){if(S.seeded)return;let i=0;const mk=(f,b)=>{if(hasCard(f,b))return;S.cards.push({id:newCardId(),f,b,due:today()+Math.floor(i++/10),ivl:0,ease:2.3})};SEEDV.forEach(s=>s[1].split("\n").forEach(l=>{const[p,q]=l.split("|");mk(p,q+(PIT[p]?"\n"+PIT[p]:""))}));SEEDC.forEach(c=>mk(c[0],c[1]));SEEDV.forEach(s=>S.notes.push({id:uid(),t:s[0]+"\n"+s[1].split("\n").map(x=>x.replace("|"," — ")).join("\n")}));SEEDN.forEach(n=>S.notes.push({id:uid(),t:n[0]+"\n"+n[1]}));S.seeded=1;save()}
 function theme(){const u=S.ui||{},r=document.documentElement,st=r.style,g=S.theme!=="bento";r.dataset.theme=g?S.theme:"";st.setProperty("--op",u.op??(g?.65:1));st.setProperty("--bl",(u.bl??(g?14:0))+"px");st.setProperty("--acc",u.acc||"#8fa58b");st.setProperty("--ai",u.ai||"#1f261d");st.setProperty("--fs",u.fs||1);st.setProperty("--dn",u.dn||1);document.body.style.backgroundImage=S.theme==="wall"?(WALL||"linear-gradient(150deg,#c9d3bd,#e6d9bd)"):(S.theme==="sage"?"linear-gradient(160deg,#8da086,#5f7358)":"");const o=$("#op"),b=$("#bl");if(o){o.value=(u.op??(g?.65:1))*100;b.value=u.bl??(g?14:0)}}
 async function loadWall(){try{const s=await COL.doc("wall").get();if(s.exists){WALL="url("+s.data().d+")";try{localStorage.setItem("eng-wall",WALL)}catch(e){}theme()}}catch(e){}}
 $("#theme").oninput=e=>{const t=e.target;if(t.id==="op"||t.id==="bl"){S.ui=S.ui||{};S.ui[t.id]=t.id==="op"?t.value/100:+t.value;save();theme()}};
@@ -145,18 +231,16 @@ $("#grad").onclick=()=>{WALL="linear-gradient(150deg,#c9d3bd,#e6d9bd)";S.theme="
 $("#wp").onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);let q=.6,d=c.toDataURL("image/jpeg",q);while(d.length>230000&&q>.2){q-=.1;d=c.toDataURL("image/jpeg",q)}WALL="url("+d+")";try{localStorage.setItem("eng-wall",WALL)}catch(x){}if(COL)COL.doc("wall").set({d}).catch(()=>{});S.theme="wall";save();theme()};im.src=URL.createObjectURL(f)};
 const itemH=it=>{const i=ITEMS.push(it)-1;return `<div class="it"><b>${esc(it[0])}</b> — ${esc(it[1])} <button data-i="${i}">+ В карточки</button>${it[2]?`<div class="m">⚠ ${esc(it[2])}</div>`:""}${it[3]?`<div class="m">💬 ${esc(it[3])}</div>`:""}</div>`};
 const lesBody=(L,n)=>`<div class="m">Grammar: ${esc(L[2])} · Vocab: ${esc(L[3])}</div><div style="margin:6px 0">⚠ ${esc(L[4])}</div>${L[5].map(itemH).join("")}${n?"":`<button data-cur="${L[0]}">Сделать текущим</button>`}`;
-function vh(e){const d=e.target.dataset;if(d.i!=null){const it=ITEMS[d.i];addCard(it[0],it[1]+(it[2]?"\n⚠ "+it[2]:"")+(it[3]?"\n💬 "+it[3]:""));e.target.textContent="✓";e.target.disabled=true}if(d.cur){S.cur=d.cur;save();vFile()}if(d.bk){PRE=false;show()}}
+function vh(e){const d=e.target.dataset;if(d.i!=null){const it=ITEMS[d.i],added=addCard(it[0],it[1]+(it[2]?"\n⚠ "+it[2]:"")+(it[3]?"\n💬 "+it[3]:""));e.target.textContent=added?"✓":"Уже есть";e.target.disabled=true}if(d.cur){S.cur=d.cur;save();vFile()}if(d.bk){PRE=false;show()}}
 function vFile(){ITEMS=[];const cur=S.cur||"4A",L=LES.find(l=>l[0]===cur);let h=`<div class="c"><h2>▶ Сейчас: ${cur} · ${esc(L[1])}</h2>${lesBody(L,1)}</div><div class="c"><h2>Апгрейд базовых слов</h2>${UPG.map(u=>itemH([u[0]+" →",u[1],u[2],""])).join("")}<div class="m">💬 Разговорное: gonna, wanna, gotta, kinda, dunno, lemme — только в речи; gonna to ✗.</div></div>`;for(let n=1;n<=10;n++){h+=`<div class="c"><details ${String(n)===cur.replace(/\D/g,"")?"open":""}><summary>Unit ${n}</summary>${LES.filter(l=>parseInt(l[0])===n).map(l=>`<details><summary>${l[0]} · ${esc(l[1])}</summary>${lesBody(l)}</details>`).join("")}${PE[n]?`<div class="m">Practical English: ${PE[n]}</div>`:""}</details></div>`}$("#v").innerHTML=h;$("#v").onclick=vh}
 function vPre(){ITEMS=[];const L=LES.find(l=>l[0]===(S.cur||"4A")),er=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5),cn=[0,1,2,3,6,7,8,9].flatMap(i=>SEEDV[i][1].split("\n")).sort(()=>Math.random()-.5).slice(0,5);$("#v").innerHTML=`<div class="c"><button data-bk="1">← Назад</button><h2>Перед уроком · 15 мин</h2><div class="m">Шаг 1 · 5 мин</div><h2>${L[0]} · ${esc(L[1])}</h2>${lesBody(L,1)}</div><div class="c"><h2>Шаг 2 · 5 мин: мои ошибки</h2>${er.length?er.map(e=>`<div>${esc(e.w)} → <b>${esc(e.r)}</b> <span class="pill">×${e.n}</span></div>`).join(""):'<div class="m">Банк ошибок пуст: добавь через Inbox после урока.</div>'}</div><div class="c"><h2>Шаг 3 · 5 мин: связки B1+</h2>${cn.map(x=>{const[p,q]=x.split("|");return `<div><b>${esc(p)}</b> — ${esc(q)}</div>`}).join("")}<div class="m">Задача: использовать каждую минимум раз за урок.</div></div>`;$("#v").onclick=vh}
 const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.createElement("div");b.innerHTML='<button class="p" id="pre" style="width:100%;margin-bottom:10px">Перед уроком (15 мин)</button>';$("#v").prepend(b);$("#pre").onclick=()=>{PRE=true;show()}};
-seed();show();
 // SUPABASE AUTH UI
 (function () {
   const overlay = document.getElementById("auth-overlay");
   const emailInput = document.getElementById("auth-email");
   const passwordInput = document.getElementById("auth-password");
   const message = document.getElementById("auth-message");
-
   const signInButton = document.getElementById("auth-signin");
   const signUpButton = document.getElementById("auth-signup");
 
@@ -173,20 +257,81 @@ seed();show();
     overlay.style.display = "none";
   }
 
+  async function bootApp() {
+    showMessage("Загружаем твои данные...");
+
+    try {
+      const store = window.supabaseStore;
+      const user = await store.getUser();
+
+      if (!user) {
+        showAuth();
+        return;
+      }
+
+      const [cards, notes, errors, settings] = await Promise.all([
+        store.getRecords("flashcards"),
+        store.getRecords("notes"),
+        store.getRecords("errors"),
+        store.getSettings()
+      ]);
+
+      const cloudIsEmpty =
+        cards.length === 0 &&
+        notes.length === 0 &&
+        errors.length === 0 &&
+        !settings;
+
+      if (cloudIsEmpty) {
+        if (!S.seeded) seed();
+
+        await Promise.all([
+          store.saveRecords("flashcards", S.cards),
+          store.saveRecords("notes", S.notes),
+          store.saveRecords("errors", S.errors),
+          store.saveSettings({
+            theme: S.theme,
+            tab: S.tab,
+            cur: S.cur,
+            seeded: S.seeded,
+            ui: S.ui
+          })
+        ]);
+      } else {
+        S.cards = cards.map(row => row.data);
+        S.notes = notes.map(row => row.data);
+        S.errors = errors.map(row => row.data);
+
+        if (settings) {
+          S = { ...S, ...settings };
+        }
+
+        save();
+      }
+
+      cloudSyncReady = true;
+hideAuth();
+show();
+    } catch (error) {
+      console.error("App boot error:", error);
+      showMessage("Ошибка загрузки данных: " + error.message, true);
+      showAuth();
+    }
+  }
+
   async function initAuth() {
     try {
       window.supabaseStore.init();
-
       const user = await window.supabaseStore.getUser();
 
       if (user) {
-        hideAuth();
+        await bootApp();
       } else {
         showAuth();
       }
     } catch (error) {
       console.error("Auth initialization error:", error);
-      showMessage("Не удалось проверить вход. Обнови страницу.", true);
+      showMessage("Не удалось проверить вход: " + error.message, true);
       showAuth();
     }
   }
@@ -212,13 +357,11 @@ seed();show();
       const data = await window.supabaseStore.signUp(email, password);
 
       if (data.session) {
-        hideAuth();
-        showMessage("Регистрация успешна!");
+        await bootApp();
       } else {
         showMessage("Проверь почту и подтверди регистрацию.");
       }
     } catch (error) {
-      console.error("Registration error:", error);
       showMessage(error.message || "Ошибка регистрации.", true);
     } finally {
       signUpButton.disabled = false;
@@ -239,10 +382,8 @@ seed();show();
 
     try {
       await window.supabaseStore.signIn(email, password);
-      hideAuth();
-      showMessage("Вход выполнен!");
+      await bootApp();
     } catch (error) {
-      console.error("Login error:", error);
       showMessage(error.message || "Не удалось войти.", true);
     } finally {
       signInButton.disabled = false;
