@@ -41,6 +41,10 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <div class="m" id="sync"></div></div>
 <main id="v"></main>
 <nav id="nav"></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-config.js"></script>
+<script src="supabase-store.js"></script>
+
 <script>
 const TABS=[["today","Today"],["notes","Notes"],["speak","Speaking"],["file","English File"],["inbox","Inbox"]];
 const SW=[["because",["since","as","given that","due to (+noun)"],"Since it was late, we left."],["I think",["In my opinion","As far as I’m concerned","I’d say","It seems to me that"],"In my opinion, it’s too risky."],["but",["however","although","even though","whereas","yet"],"Although it was cheap, I didn’t buy it."],["very",["extremely","incredibly","really (+adj)","pretty"],"The film was incredibly boring."],["good",["great","excellent","impressive","worthwhile","decent"],"It was a really worthwhile trip."],["bad",["awful","terrible","disappointing","poor"],"The service was disappointing."],["a lot of",["plenty of","loads of","a great deal of","numerous (+plural)"],"There’s plenty of time."],["and then",["after that","afterwards","eventually","the next thing I knew"],"Eventually, we found a taxi."],["I don’t know",["I’m not sure","I have no idea","It’s hard to say","I haven’t made up my mind"],"It’s hard to say, to be honest."],["interesting",["fascinating","thought-provoking","engaging","intriguing"],"It was a fascinating story."]];
