@@ -162,7 +162,7 @@ function addCard(f,b){if(hasCard(f,b))return false;S.cards.push({id:newCardId(),
 function addErr(w,r,u,t){const x=S.errors.find(e=>e.w===w);if(x)x.n++;else S.errors.push({id:uid(),w,r,u:u||"",t:t||"",n:1});save()}
 const dueCards=()=>S.cards.filter(c=>c.due<=today());
 function nav(){$("#nav").innerHTML=TABS.map(([k,n])=>`<button class="${S.tab===k?"on":""}" data-k="${k}">${n}</button>`).join("")}
-function show(){nav();({today:vToday,cards:vCards,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox})[S.tab]();theme()}
+function show(){const views={today:vToday,cards:vCards,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox};if(typeof views[S.tab]!=="function")S.tab="today";nav();views[S.tab]();theme()}
 let rv=null;
 function vToday(){const d=dueCards(),mem=S.cards.filter(c=>c.ivl>=21).length,tot=S.cards.length||1,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5);
 $("#v").innerHTML=`<div class="g"><div class="c"><div class="m">К повторению</div><div class="big">${d.length}</div></div><div class="c"><div class="m">Ошибок в банке</div><div class="big">${S.errors.length}</div></div><div class="c"><div class="m">Карточек</div><div class="big">${S.cards.length}</div></div></div>
@@ -244,6 +244,18 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
   const signInButton = document.getElementById("auth-signin");
   const signUpButton = document.getElementById("auth-signup");
 
+  function getSupabaseStore() {
+    const store = window.supabaseStore;
+    const requiredMethods = [
+      "init", "getUser", "signIn", "signUp", "getRecords", "saveRecords",
+      "getSettings", "saveSettings", "deleteMissingRecords"
+    ];
+    if (!store || requiredMethods.some(method => typeof store[method] !== "function")) {
+      throw new Error("Supabase Store не загрузился. Проверь подключение supabase-store.js и обнови страницу.");
+    }
+    return store;
+  }
+
   function showMessage(text, isError = false) {
     message.textContent = text;
     message.style.color = isError ? "#c0392b" : "inherit";
@@ -261,7 +273,7 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
     showMessage("Загружаем твои данные...");
 
     try {
-      const store = window.supabaseStore;
+      const store = getSupabaseStore();
       const user = await store.getUser();
 
       if (!user) {
@@ -321,8 +333,9 @@ show();
 
   async function initAuth() {
     try {
-      window.supabaseStore.init();
-      const user = await window.supabaseStore.getUser();
+      const store = getSupabaseStore();
+      store.init();
+      const user = await store.getUser();
 
       if (user) {
         await bootApp();
@@ -354,7 +367,7 @@ show();
     showMessage("Регистрируем аккаунт...");
 
     try {
-      const data = await window.supabaseStore.signUp(email, password);
+      const data = await getSupabaseStore().signUp(email, password);
 
       if (data.session) {
         await bootApp();
@@ -381,7 +394,7 @@ show();
     showMessage("Входим в аккаунт...");
 
     try {
-      await window.supabaseStore.signIn(email, password);
+      await getSupabaseStore().signIn(email, password);
       await bootApp();
     } catch (error) {
       showMessage(error.message || "Не удалось войти.", true);
