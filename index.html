@@ -93,6 +93,9 @@ const UN=[["Unit 1 · Present tenses, questions",["Stative verbs (know, want, be
 let S={cards:[],errors:[],notes:[],theme:"bento",tab:"today"},ref=null,tmr,ses=null,SAMPLE=null,DICT=null;
 const $=s=>document.querySelector(s),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
 try{const l=localStorage.getItem("eng");if(l)S={...S,...JSON.parse(l)}}catch(e){}
+function isValidTab(tab){return typeof tab==="string"&&TABS.some(([key])=>key===tab)}
+function normalizeTab(){if(!isValidTab(S.tab))S.tab="today";return S.tab}
+normalizeTab();
 let cloudSyncTimer = null;
 let cloudSyncReady = false;
 let cloudSnapshotReady = false;
@@ -463,7 +466,7 @@ function reviewCardMarkup(card,actionName,flipped,progress){
   <div class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0} · Ошибок: ${Number(card.lapses)||0}</div>`;
 }
 function nav(){$("#nav").innerHTML=TABS.map(([k,n])=>`<button class="${S.tab===k?"on":""}" data-k="${k}">${n}</button>`).join("")}
-function show(){const views={today:vToday,review:vReview,cards:vCards,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox};if(typeof views[S.tab]!=="function")S.tab="today";nav();views[S.tab]();theme()}
+function show(){normalizeTab();const views=Object.assign(Object.create(null),{today:vToday,review:vReview,cards:vCards,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox});nav();views[S.tab]();theme()}
 let rv=null;
 function vToday(){
   const counts=reviewCounts(),stats=reviewStats(),learned=S.cards.filter(card=>Number(card.ivl)>=21).length,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5);
@@ -572,7 +575,7 @@ function vFile(){$("#v").innerHTML=`<div class="c"><h2>Oxford English File Inter
 $("#v").onclick=async e=>{const d=e.target.dataset;if(d.u!=null){let added=0,existing=0;UN[d.u][2].forEach(w=>{if(addCard(w,"Придумай предложение: "+UN[d.u][0]))added++;else existing++});e.target.textContent=existing?`Добавлено ${added}, уже было ${existing}`:"✓ Добавлено"}if(d.a!=null){const o=$("#uo"+d.a);o.hidden=false;ask(`Учебник Oxford English File Intermediate Plus, ${UN[d.a][0]}. Дай 3 исключения по грамматике и 10 разговорных конструкций B2 для speaking.`,o)}}}
 function vInbox(){$("#v").innerHTML=`<div class="c"><h2>Inbox</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
 $("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){if(addCard(p[0],p.slice(1).join("\n")))c++;else duplicateCards++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}${duplicateCards?`, повторов пропущено ${duplicateCards}`:""}.`;$("#ib").value=""}}
-$("#nav").onclick=e=>{const k=e.target.dataset.k;if(k){if(S.tab!==k)reviewUi.flipped=false;S.tab=k;save();show()}};
+$("#nav").onclick=e=>{const k=e.target.dataset.k;if(isValidTab(k)){if(S.tab!==k)reviewUi.flipped=false;S.tab=k;save();show()}};
 $("#gear").onclick=()=>$("#theme").hidden=!$("#theme").hidden;
 $("#theme").onclick=e=>{const t=e.target.dataset.t;if(t){S.theme=t;save();theme()}};
 $("#grad").onclick=()=>{try{localStorage.setItem("eng-wall","linear-gradient(150deg,#c9d3bd,#e6d9bd)")}catch(e){}S.theme="wall";save();theme()};
@@ -692,6 +695,7 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
         if(settings){
           ["theme","tab","cur","seeded","ui"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
         }
+        normalizeTab();
         S.srs=mergeSrsState(localSrs,settings&&settings.srs);
         migrateAppSrsState();
         save();
