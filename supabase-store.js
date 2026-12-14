@@ -75,12 +75,45 @@
     async getRecords(table) {
       this.checkTable(table);
 
-      const { data, error } = await this.getClient()
-        .from(table)
-        .select("id, legacy_id, data, created_at, updated_at");
+      const pageSize = 500;
+      const records = [];
+      const seenIds = new Set();
+      let expectedCount = null;
+      let offset = 0;
 
-      if (error) throw error;
-      return data || [];
+      while (true) {
+        const { data, error, count } = await this.getClient()
+          .from(table)
+          .select("id, legacy_id, data, created_at, updated_at", { count: "exact" })
+          .order("id", { ascending: true })
+          .range(offset, offset + pageSize - 1);
+
+        if (error) throw error;
+        if (!Array.isArray(data)) {
+          throw new Error("Supabase returned an incomplete record list for " + table + ".");
+        }
+        if (!Number.isInteger(count) || count < 0 || (expectedCount !== null && count !== expectedCount)) {
+          throw new Error("Supabase record count changed or is unavailable for " + table + ".");
+        }
+        expectedCount = count;
+        if (offset >= expectedCount) break;
+        if (data.length === 0 || data.length > expectedCount - offset) {
+          throw new Error("Supabase returned an incomplete record page for " + table + ".");
+        }
+
+        for (const row of data) {
+          if (!row || row.id == null || seenIds.has(String(row.id))) {
+            throw new Error("Supabase returned an invalid or duplicate record page for " + table + ".");
+          }
+          seenIds.add(String(row.id));
+          records.push(row);
+        }
+
+        offset += data.length;
+        if (records.length === expectedCount) break;
+      }
+
+      return records;
     },
     async saveRecords(table, records) {
   this.checkTable(table);

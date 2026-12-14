@@ -35,7 +35,13 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 .cards-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
 .cards-list .c{min-width:0;margin:0}
 .cards-list .row{margin-bottom:0}
-@media(max-width:440px){nav button{font-size:10px;padding:6px 1px}}
+.review-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.review-stats .c{margin:0}
+.review-ratings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.review-ratings button{min-height:56px;padding:8px 4px;white-space:normal}
+.review-ratings small{display:block;font-size:11px}
+.review-card{min-height:180px}
+@media(max-width:440px){nav button{min-width:0;font-size:10px;line-height:1.15;padding:6px 1px;overflow-wrap:anywhere}}
 </style></head><body>
 <div id="auth-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:#f5f1e9; align-items:center; justify-content:center; padding:20px;">
   <div class="c" style="width:100%; max-width:380px; padding:28px;">
@@ -70,7 +76,7 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <script src="supabase-store.js"></script>
 
 <script>
-const TABS=[["today","Today"],["cards","Карточки"],["notes","Notes"],["speak","Speaking"],["file","English File"],["inbox","Inbox"]];
+const TABS=[["today","Today"],["review","Review"],["cards","Карточки"],["notes","Notes"],["speak","Speaking"],["file","English File"],["inbox","Inbox"]];
 const SW=[["because",["since","as","given that","due to (+noun)"],"Since it was late, we left."],["I think",["In my opinion","As far as I’m concerned","I’d say","It seems to me that"],"In my opinion, it’s too risky."],["but",["however","although","even though","whereas","yet"],"Although it was cheap, I didn’t buy it."],["very",["extremely","incredibly","really (+adj)","pretty"],"The film was incredibly boring."],["good",["great","excellent","impressive","worthwhile","decent"],"It was a really worthwhile trip."],["bad",["awful","terrible","disappointing","poor"],"The service was disappointing."],["a lot of",["plenty of","loads of","a great deal of","numerous (+plural)"],"There’s plenty of time."],["and then",["after that","afterwards","eventually","the next thing I knew"],"Eventually, we found a taxi."],["I don’t know",["I’m not sure","I have no idea","It’s hard to say","I haven’t made up my mind"],"It’s hard to say, to be honest."],["interesting",["fascinating","thought-provoking","engaging","intriguing"],"It was a fascinating story."]];
 const LINK=["On the one hand… on the other hand","As a result","For instance","To be honest","What I mean is","That said","In addition","Mind you","As far as I can tell","The main reason is that","Having said that","Come to think of it"];
 const TOP=["A time you changed your mind","Your ideal weekend","Technology: help or harm?","A difficult decision","Living in a city vs. a village","A skill you’d like to learn","A memorable trip","Social media and teenagers"];
@@ -89,16 +95,207 @@ const $=s=>document.querySelector(s),esc=t=>String(t??"").replace(/[&<>"']/g,c=>
 try{const l=localStorage.getItem("eng");if(l)S={...S,...JSON.parse(l)}}catch(e){}
 let cloudSyncTimer = null;
 let cloudSyncReady = false;
+let cloudSnapshotReady = false;
 let cloudSyncRunning = false;
 let cloudSyncPending = false;
 let cloudSyncError = false;
 
-function save() {
+const SRS_DAY_MS = 86400000;
+const SRS_RATINGS = ["again", "hard", "good", "easy"];
+const SRS_DEFAULTS = { dailyNewLimit: 10, reviewEvents: [], session: null, updatedAt: 0 };
+
+function dayKey(day = today()) {
+  return new Date(day * SRS_DAY_MS).toISOString().slice(0, 10);
+}
+
+function emptyPendingDeletes() {
+  return { flashcards: [], notes: [], errors: [] };
+}
+
+function normalizePendingDeletes(value) {
+  const pending = emptyPendingDeletes();
+  for (const table of Object.keys(pending)) {
+    pending[table] = Array.isArray(value && value[table])
+      ? [...new Set(value[table].map(String))]
+      : [];
+  }
+  return pending;
+}
+
+function uniqueIds(values, excluded = []) {
+  const seen = new Set(excluded);
+  return values.reduce((ids, value) => {
+    if (value == null) return ids;
+    const id = String(value);
+    if (!id || seen.has(id)) return ids;
+    seen.add(id);
+    ids.push(id);
+    return ids;
+  }, []);
+}
+
+function normalizeSrsInterval(value) {
+  const interval=Number(value);
+  if(!Number.isFinite(interval)||interval<0)return 0;
+  return Math.min(Number.MAX_SAFE_INTEGER-today(),Math.floor(interval));
+}
+
+function calculateSrsInterval(value) {
+  const maximum=Number.MAX_SAFE_INTEGER-today();
+  if(!Number.isFinite(value))return value>0?maximum:0;
+  return Math.min(maximum,Math.max(0,Math.ceil(value)));
+}
+
+function mergePendingDeletes(local, remote) {
+  const merged = emptyPendingDeletes();
+  for (const table of Object.keys(merged)) {
+    merged[table] = [...new Set([
+      ...(local && Array.isArray(local[table]) ? local[table] : []),
+      ...(remote && Array.isArray(remote[table]) ? remote[table] : [])
+    ].map(String))];
+  }
+  return merged;
+}
+
+function normalizeSrsState(value) {
+  const state = value && typeof value === "object" ? value : {};
+  const limit = Number(state.dailyNewLimit);
+  const events = new Map();
+  if (Array.isArray(state.reviewEvents)) {
+    state.reviewEvents.forEach(event => {
+      if (event && typeof event.id === "string" && SRS_RATINGS.includes(event.rating) && typeof event.day === "string") {
+        events.set(event.id, event);
+      }
+    });
+  }
+  const session=state.session&&typeof state.session==="object"?state.session:null;
+  if(session){
+    session.dueIds=uniqueIds(Array.isArray(session.dueIds)?session.dueIds:[]);
+    session.newIds=uniqueIds(Array.isArray(session.newIds)?session.newIds:[],session.dueIds);
+    const queuedIds=new Set([...session.dueIds,...session.newIds]);
+    session.completedIds=uniqueIds(Array.isArray(session.completedIds)?session.completedIds:[]).filter(id=>queuedIds.has(id));
+    if(!Array.isArray(session.results))session.results=[];
+  }
+  return {
+    dailyNewLimit: Number.isFinite(limit) ? Math.max(0, Math.min(100, Math.floor(limit))) : SRS_DEFAULTS.dailyNewLimit,
+    reviewEvents: [...events.values()],
+    session,
+    updatedAt: Number.isFinite(Number(state.updatedAt)) ? Number(state.updatedAt) : 0
+  };
+}
+
+function mergeSrsState(localValue, remoteValue) {
+  const local = normalizeSrsState(localValue);
+  const remote = normalizeSrsState(remoteValue);
+  const latest = local.updatedAt > remote.updatedAt ? local : remote;
+  const events = new Map();
+  [...remote.reviewEvents, ...local.reviewEvents].forEach(event => events.set(event.id, event));
+  return {
+    ...latest,
+    reviewEvents: [...events.values()],
+    updatedAt: Math.max(local.updatedAt, remote.updatedAt)
+  };
+}
+
+function migrateCardSrs(card) {
+  if (!card || typeof card !== "object") return card;
+  const ease = Number(card.ease);
+  const reps = Number(card.reps);
+  const lapses = Number(card.lapses);
+  const streak = Number(card.streak);
+  return {
+    ...card,
+    ivl: normalizeSrsInterval(card.ivl),
+    ease: Number.isFinite(ease) && ease >= 1.3 ? Math.min(3, ease) : 2.3,
+    reps: Number.isFinite(reps) && reps >= 0 ? Math.floor(reps) : 0,
+    lapses: Number.isFinite(lapses) && lapses >= 0 ? Math.floor(lapses) : 0,
+    streak: Number.isFinite(streak) && streak >= 0 ? Math.floor(streak) : 0,
+    lastReview: typeof card.lastReview === "string" ? card.lastReview : null,
+    lastReviewAt: Number.isFinite(Number(card.lastReviewAt)) ? Number(card.lastReviewAt) : 0,
+    isNew: typeof card.isNew === "boolean" ? card.isNew : false,
+    srsVersion: 1
+  };
+}
+
+function migrateAppSrsState() {
+  if (!Array.isArray(S.cards)) S.cards = [];
+  if (!Array.isArray(S.notes)) S.notes = [];
+  if (!Array.isArray(S.errors)) S.errors = [];
+  S.cards = S.cards.map(migrateCardSrs);
+  S.srs = normalizeSrsState(S.srs);
+  S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
+}
+
+migrateAppSrsState();
+
+function syncSettingsPayload() {
+  return {
+    theme: S.theme,
+    tab: S.tab,
+    cur: S.cur,
+    seeded: S.seeded,
+    ui: S.ui,
+    srs: S.srs,
+    pendingDeletes: S.pendingDeletes
+  };
+}
+
+function hasValidRecords(records) {
+  if (!Array.isArray(records)) return false;
+  return records.every(record => {
+    return record && typeof record === "object" && record.id != null && String(record.id)!=="";
+  });
+}
+
+function assertLocalRecords(records, table) {
+  if (!hasValidRecords(records)) throw new Error("Local " + table + " data is incomplete; cloud sync is disabled.");
+}
+
+function isCompleteLocalSnapshot(requireCloudReady = true) {
+  return (!requireCloudReady || cloudSnapshotReady) &&
+    ["flashcards", "notes", "errors"].every(table =>
+      hasValidRecords(S[table === "flashcards" ? "cards" : table])
+    );
+}
+
+function assertCloudRows(rows, table) {
+  if (!Array.isArray(rows)) throw new Error("Cloud " + table + " response is incomplete.");
+  for (const row of rows) {
+    if (!row || !row.data || typeof row.data !== "object" || row.data.id == null || String(row.data.id)==="") {
+      throw new Error("Cloud " + table + " contains a record without an ID.");
+    }
+    if (row.legacy_id != null && String(row.legacy_id) !== String(row.data.id)) {
+      throw new Error("Cloud " + table + " record ID does not match legacy_id.");
+    }
+  }
+}
+
+function mergeRecords(localRecords, cloudRows, table) {
+  const records = new Map();
+  cloudRows.forEach(row => records.set(String(row.data.id), row.data));
+  for (const local of localRecords) {
+    if (!local || local.id == null) continue;
+    const key = String(local.id);
+    const cloud = records.get(key);
+    const localReviewAt=Number(local.lastReviewAt)||0,cloudReviewAt=Number(cloud&&cloud.lastReviewAt)||0;
+    if (!cloud || (table === "flashcards" &&
+        (localReviewAt>cloudReviewAt || (localReviewAt===cloudReviewAt&&(Number(local.reps)||0)>(Number(cloud.reps)||0)) || (local.isNew === true && cloud.isNew !== true)))) {
+      records.set(key, local);
+    }
+  }
+  return [...records.values()];
+}
+
+function saveLocalState() {
   try {
     localStorage.setItem("eng", JSON.stringify(S));
-  } catch (e) {
-    console.error("Local save error:", e);
+  } catch (error) {
+    console.error("Local save error:", error);
   }
+}
+
+function save() {
+  saveLocalState();
 
   if (!cloudSyncReady) return;
 
@@ -107,7 +304,13 @@ function save() {
 }
 
 async function syncToCloud() {
-  if (!cloudSyncReady) return;
+  if (!cloudSyncReady || !cloudSnapshotReady) return;
+
+  if (!isCompleteLocalSnapshot(false)) {
+    cloudSyncError = true;
+    console.error("Cloud sync skipped: local data snapshot is incomplete.");
+    return;
+  }
 
 if (cloudSyncRunning) {
   cloudSyncPending = true;
@@ -124,11 +327,7 @@ if (cloudSyncRunning) {
       store.saveRecords("notes", S.notes),
       store.saveRecords("errors", S.errors),
       store.saveSettings({
-        theme: S.theme,
-        tab: S.tab,
-        cur: S.cur,
-        seeded: S.seeded,
-        ui: S.ui
+        ...syncSettingsPayload()
       })
     ]);
 
@@ -137,6 +336,15 @@ if (cloudSyncRunning) {
       store.deleteMissingRecords("notes", S.notes.map(x => x.id)),
       store.deleteMissingRecords("errors", S.errors.map(x => x.id))
     ]);
+
+    if (Object.values(S.pendingDeletes).some(ids => ids.length)) {
+      await store.saveSettings({
+        ...syncSettingsPayload(),
+        pendingDeletes: emptyPendingDeletes()
+      });
+      S.pendingDeletes = emptyPendingDeletes();
+      saveLocalState();
+    }
 
     cloudSyncError = false;
   } catch (error) {
@@ -151,39 +359,197 @@ if (cloudSyncPending) {
   cloudSyncTimer = setTimeout(syncToCloud, 300);
 }
   if (S.tab === "cards") renderCardsContent();
+const reviewSyncMessage=$("#review-sync-error");
+if(reviewSyncMessage)reviewSyncMessage.hidden=!cloudSyncError;
   }
 function theme(){const r=document.documentElement;r.dataset.theme=S.theme==="bento"?"":S.theme;let w="";try{w=localStorage.getItem("eng-wall")||""}catch(e){}document.body.style.backgroundImage=S.theme==="wall"&&w?w:(S.theme==="sage"?"linear-gradient(160deg,#8da086,#5f7358)":"")}
 async function ask(p,box){box.textContent="Думаю…";try{SAMPLE=SAMPLE||await claude.use("sample");if(!SAMPLE){box.textContent="ИИ доступен только внутри Claude (откройте ссылку в приложении Claude).";return null}const r=await SAMPLE(p+"\nОтвечай по-русски, кратко, примеры на английском.",{modelTier:"quick"});box.textContent=r.text;return r.text}catch(e){box.textContent="Не получилось: "+(e.message||e.code||"ошибка");return null}}
-let cardsUi={query:"",filter:"all",mode:"study",deck:null,index:0,flipped:false};
+let cardsUi={query:"",filter:"all",mode:"study",deck:null,index:0,flipped:false,reviewedIds:[]};
+let reviewUi={flipped:false};
 function cardTextKey(value){return String(value??"").trim().replace(/\s+/g," ").toLowerCase()}
 function newCardId(){let id=uid();while(S.cards.some(card=>card&&card.id===id))id=uid();return id}
 function hasCard(f,b){const front=cardTextKey(f),back=cardTextKey(b);return S.cards.some(c=>c&&cardTextKey(c.f)===front&&cardTextKey(c.b)===back)}
-function addCard(f,b){if(hasCard(f,b))return false;S.cards.push({id:newCardId(),f,b,due:today(),ivl:0,ease:2.3});cardsUi.deck=null;save();return true}
+function addCard(f,b){if(hasCard(f,b))return false;S.cards.push({id:newCardId(),f,b,due:today(),ivl:0,ease:2.3,reps:0,lapses:0,streak:0,lastReview:null,lastReviewAt:0,isNew:true,srsVersion:1});cardsUi.deck=null;save();return true}
 function addErr(w,r,u,t){const x=S.errors.find(e=>e.w===w);if(x)x.n++;else S.errors.push({id:uid(),w,r,u:u||"",t:t||"",n:1});save()}
-const dueCards=()=>S.cards.filter(c=>c.due<=today());
+const dueCards=()=>S.cards.filter(c=>c&&!c.isNew&&cardIsDue(c));
+function dailyNewCards(){return S.cards.filter(card=>card&&card.isNew===true).slice(0,S.srs.dailyNewLimit)}
+function reviewCounts(){return{due:dueCards().length,newCards:dailyNewCards().length}}
+function reviewStats(){
+  const events=S.srs.reviewEvents,total=events.length,correct=events.filter(event=>event.rating!=="again").length;
+  const todayReviews=events.filter(event=>event.day===dayKey()).length;
+  const activeDays=new Set(events.map(event=>event.day));
+  let cursor=today(),streak=0;
+  if(!activeDays.has(dayKey(cursor)))cursor--;
+  while(activeDays.has(dayKey(cursor))){streak++;cursor--}
+  return{total,correct,today:todayReviews,successRate:total?Math.round(correct/total*100):0,streak};
+}
+function createReviewSession(){
+  const dueIds=uniqueIds(dueCards().sort((a,b)=>Number(a.due)-Number(b.due)).map(card=>card.id));
+  const newIds=uniqueIds(dailyNewCards().map(card=>card.id),dueIds);
+  return{date:dayKey(),dueIds,newIds,completedIds:[],results:[],startedAt:0,finishedAt:0,updatedAt:Date.now()};
+}
+function ensureReviewSession(){
+  let session=S.srs.session;
+  if(!session||session.date!==dayKey()||!Array.isArray(session.dueIds)||!Array.isArray(session.newIds)||!Array.isArray(session.completedIds)){
+    session=createReviewSession();
+    S.srs.session=session;
+    S.srs.updatedAt=session.updatedAt;
+    save();
+  }
+  session.dueIds=uniqueIds(session.dueIds);
+  session.newIds=uniqueIds(session.newIds,session.dueIds);
+  const queuedIds=new Set([...session.dueIds,...session.newIds]);
+  session.completedIds=uniqueIds(session.completedIds).filter(id=>queuedIds.has(id));
+  if(!Array.isArray(session.results))session.results=[];
+  const known=new Set([...session.dueIds,...session.newIds]);
+  const slots=session.startedAt?0:Math.max(0,S.srs.dailyNewLimit-session.newIds.length);
+  if(slots){
+    const additions=S.cards.filter(card=>card&&card.isNew===true&&!known.has(String(card.id))).slice(0,slots);
+    session.newIds.push(...additions.map(card=>String(card.id)));
+    if(additions.length){session.finishedAt=0;session.updatedAt=Date.now();S.srs.updatedAt=session.updatedAt;save()}
+  }
+  return session;
+}
+function reviewSessionEntries(session){
+  const ids=uniqueIds([...session.dueIds,...session.newIds]);
+  const completed=new Set(uniqueIds(session.completedIds)),byId=new Map(S.cards.map(card=>[String(card.id),card]));
+  return ids.filter(id=>!completed.has(id)&&byId.has(id))
+    .map(id=>byId.get(id));
+}
+function gradeCard(card,rating){
+  if(!card||!SRS_RATINGS.includes(rating))return;
+  const now=Date.now(),oldInterval=normalizeSrsInterval(card.ivl),oldEase=Math.min(3,Math.max(1.3,Number(card.ease)||2.3));
+  card.reps=(Number(card.reps)||0)+1;
+  card.lastReview=dayKey();
+  card.lastReviewAt=now;
+  card.isNew=false;
+  if(rating==="again"){
+    card.lapses=(Number(card.lapses)||0)+1;
+    card.streak=0;
+    card.ease=Math.max(1.3,oldEase-0.2);
+    card.ivl=0;
+  }else if(rating==="hard"){
+    card.streak=(Number(card.streak)||0)+1;
+    card.ease=Math.max(1.3,oldEase-0.15);
+    card.ivl=Math.max(1,calculateSrsInterval((oldInterval||1)*1.2));
+  }else if(rating==="good"){
+    card.streak=(Number(card.streak)||0)+1;
+    card.ivl=oldInterval<=0?3:oldInterval<=1?3:calculateSrsInterval(oldInterval*oldEase);
+    card.ease=Math.min(3,oldEase+0.05);
+  }else{
+    card.streak=(Number(card.streak)||0)+1;
+    card.ivl=oldInterval<=1?4:calculateSrsInterval(oldInterval*(oldEase+0.3));
+    card.ease=Math.min(3,oldEase+0.15);
+  }
+  card.due=today()+card.ivl;
+  const event={id:uid()+now.toString(36),cardId:String(card.id),day:dayKey(),rating};
+  S.srs.reviewEvents.push(event);
+  S.srs.updatedAt=now;
+  const session=S.srs.session;
+  if(session&&session.date===dayKey()&&!session.finishedAt&&Array.isArray(session.dueIds)&&Array.isArray(session.newIds)&&
+      [...session.dueIds,...session.newIds].includes(String(card.id))){
+    if(!Array.isArray(session.completedIds))session.completedIds=[];
+    if(!Array.isArray(session.results))session.results=[];
+    if(!session.completedIds.includes(String(card.id)))session.completedIds.push(String(card.id));
+    session.results.push({cardId:String(card.id),rating});
+    session.updatedAt=now;
+    if(session.completedIds.length>=session.dueIds.length+session.newIds.length)session.finishedAt=now;
+  }
+  save();
+}
+function reviewCardMarkup(card,actionName,flipped,progress){
+  const action=actionName==="card"?"data-card-action":"data-review-action";
+  return`<div class="row"><span class="m">${esc(progress.label)}</span><span class="pill">${esc(cardStatus(card))}</span></div><div class="bar" role="progressbar" aria-label="Прогресс повторения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percent}"><i style="width:${progress.percent}%"></i></div><button class="flashcard-face review-card" ${action}="flip" aria-label="Открыть ответ"><small>${flipped?"Ответ · выбери оценку":"Вопрос · попробуй вспомнить"}</small>${esc(flipped?(card.b||"Без ответа"):(card.f||"Без вопроса"))}</button>${flipped?`<div class="review-ratings">${SRS_RATINGS.map((rating,index)=>`<button class="${index===0?"s":index===2?"p":""}" ${action}="rate" data-rating="${rating}">${rating==="again"?"Again":rating==="hard"?"Hard":rating==="good"?"Good":"Easy"}<small>${rating==="again"?"Не помню":rating==="hard"?"Сложно":rating==="good"?"Нормально":"Легко"}</small></button>`).join("")}</div>`:""}
+  <div class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0} · Ошибок: ${Number(card.lapses)||0}</div>`;
+}
 function nav(){$("#nav").innerHTML=TABS.map(([k,n])=>`<button class="${S.tab===k?"on":""}" data-k="${k}">${n}</button>`).join("")}
-function show(){const views={today:vToday,cards:vCards,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox};if(typeof views[S.tab]!=="function")S.tab="today";nav();views[S.tab]();theme()}
+function show(){const views={today:vToday,review:vReview,cards:vCards,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox};if(typeof views[S.tab]!=="function")S.tab="today";nav();views[S.tab]();theme()}
 let rv=null;
-function vToday(){const d=dueCards(),mem=S.cards.filter(c=>c.ivl>=21).length,tot=S.cards.length||1,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5);
-$("#v").innerHTML=`<div class="g"><div class="c"><div class="m">К повторению</div><div class="big">${d.length}</div></div><div class="c"><div class="m">Ошибок в банке</div><div class="big">${S.errors.length}</div></div><div class="c"><div class="m">Карточек</div><div class="big">${S.cards.length}</div></div></div>
-<div class="c"><h2>Выучено прочно</h2><div class="bar"><i style="width:${mem/tot*100}%"></i></div><div class="m">${mem} из ${S.cards.length} (интервал 21+ дней)</div></div>
-<div class="c"><h2>Очередь на сегодня</h2><div id="rev"></div></div>
-<div class="c"><h2>Частые ошибки</h2>${top.length?top.map(e=>`<div>${esc(e.w)} → <b>${esc(e.r)}</b> <span class="pill">×${e.n}</span></div>`).join(""):'<div class="m">Пока пусто. Добавь ошибки через Inbox.</div>'}</div>`;
-rev()}
-function rev(){const d=dueCards().slice(0,12),b=$("#rev");if(!b)return;if(!d.length){b.innerHTML='<div class="m">На сегодня всё. Добавь слова через Inbox или Notes.</div>';return}
-const c=d[0];b.innerHTML=`<div style="font-size:20px;margin:6px 0">${esc(c.f)}</div><div id="bk" class="out" hidden>${esc(c.b)}</div><div class="row" id="rt"><button class="p" id="sh">Показать ответ</button></div><div class="m">Осталось: ${d.length}</div>`;
-$("#sh").onclick=()=>{$("#bk").hidden=false;$("#rt").innerHTML=`<button data-r="0">Забыла</button><button data-r="1" class="s">Трудно</button><button data-r="2" class="p">Помню</button>`;$("#rt").onclick=e=>{const r=e.target.dataset.r;if(r==null)return;if(r==="0"){c.ivl=0;c.due=today()}else{c.ivl=c.ivl?Math.round(c.ivl*c.ease*(r==="1"?.8:1.3)):(r==="1"?1:3);c.due=today()+c.ivl}save();vToday()}}}
+function vToday(){
+  const counts=reviewCounts(),stats=reviewStats(),learned=S.cards.filter(card=>Number(card.ivl)>=21).length,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5);
+  $("#v").innerHTML=`<div class="review-stats"><div class="c"><div class="m">Всего карточек</div><div class="big">${S.cards.length}</div></div><div class="c"><div class="m">Изучено (21+ дн.)</div><div class="big">${learned}</div></div><div class="c"><div class="m">К повторению</div><div class="big">${counts.due}</div></div><div class="c"><div class="m">Повторено сегодня</div><div class="big">${stats.today}</div></div><div class="c"><div class="m">Успешные ответы</div><div class="big">${stats.successRate}%</div></div><div class="c"><div class="m">Серия дней</div><div class="big">${stats.streak}</div></div></div>
+  <div class="c"><h2>Daily Review</h2><p>К повторению: <b>${counts.due}</b> · Новых сегодня: <b>${counts.newCards}</b></p><button class="p" id="open-review">Открыть очередь повторения</button></div>
+  <div class="c"><h2>Частые ошибки</h2>${top.length?top.map(e=>`<div>${esc(e.w)} → <b>${esc(e.r)}</b> <span class="pill">×${e.n}</span></div>`).join(""):'<div class="m">Пока пусто. Добавь ошибки через Inbox.</div>'}</div>`;
+  $("#open-review").onclick=()=>{S.tab="review";save();show()}
+}
+function vReview(){
+  const session=ensureReviewSession(),entries=reviewSessionEntries(session),total=session.dueIds.length+session.newIds.length,done=session.completedIds.length;
+  const content=$("#v"),stats=reviewStats();
+  let html=`<p id="review-sync-error" class="m" role="alert" ${cloudSyncError?"":"hidden"}>Изменения сохранены на устройстве, но пока не синхронизированы.</p><div class="c"><h2>Daily Review</h2><div class="row"><span class="pill">К повторению: ${session.dueIds.length}</span><span class="pill">Новые: ${session.newIds.length}</span></div><label>Новых карточек в день<input id="daily-new-limit" type="number" min="0" max="100" step="1" value="${S.srs.dailyNewLimit}"></label><p class="m">Изменение лимита применяется к следующей очереди.</p></div>`;
+  if(!total){
+    html+=`<div class="c"><h2>Очередь завершена</h2><p>Сегодня новых и ожидающих повторения карточек нет.</p><div class="m">Повторено сегодня: ${stats.today} · Успех: ${stats.successRate}% · Серия: ${stats.streak} дн.</div></div>`;
+  }else if(!session.startedAt){
+    html+=`<div class="c"><p>Сначала повторяем карточки по сроку, затем отдельно пройдём новые.</p><button class="p" id="start-review">Начать повторение · ${total}</button></div>`;
+  }else if(entries.length){
+    const card=entries[0],percent=Math.round(done/total*100),kind=card.isNew?"Новая карточка":"Повторение";
+    html+=`<div class="c" id="daily-review-content">${reviewCardMarkup(card,"review",reviewUi.flipped,{label:`${kind} · ${Math.min(done+1,total)} из ${total}`,percent})}</div>`;
+  }else{
+    const counts={again:0,hard:0,good:0,easy:0};(session.results||[]).forEach(result=>{if(counts[result.rating]!=null)counts[result.rating]++});
+    html+=`<div class="c"><h2>Занятие завершено</h2><p>Карточек обработано: ${done} из ${total}</p><div class="row">${SRS_RATINGS.map(rating=>`<span class="pill">${rating}: ${counts[rating]}</span>`).join("")}</div><p>Успех за всё время: ${stats.successRate}% · Серия: ${stats.streak} дн.</p></div>`;
+  }
+  content.innerHTML=html;
+  const start=$("#start-review");if(start)start.onclick=()=>{session.startedAt=Date.now();session.updatedAt=session.startedAt;S.srs.updatedAt=session.startedAt;save();vReview()};
+  const limit=$("#daily-new-limit");if(limit)limit.onchange=()=>{const value=Number(limit.value);S.srs.dailyNewLimit=Number.isFinite(value)?Math.max(0,Math.min(100,Math.floor(value))):10;S.srs.updatedAt=Date.now();save();vReview()};
+  const reviewContent=$("#daily-review-content");if(reviewContent)reviewContent.onclick=handleDailyReviewAction;
+}
+function handleDailyReviewAction(event){
+  const button=event.target.closest("[data-review-action]");if(!button)return;
+  if(button.dataset.reviewAction==="flip"){reviewUi.flipped=!reviewUi.flipped;vReview();return}
+  if(button.dataset.reviewAction==="rate"&&reviewUi.flipped){
+    const session=ensureReviewSession(),card=reviewSessionEntries(session)[0];if(!card)return;
+    gradeCard(card,button.dataset.rating);reviewUi.flipped=false;vReview();
+  }
+}
 function cardIsDue(card){const due=Number(card.due);return !Number.isFinite(due)||due<=today()}
-function cardStatus(card){if(cardIsDue(card))return "К повторению";if(Number(card.ivl)>=21)return "Изучена";return "В процессе"}
-function filteredCardEntries(){const query=cardTextKey(cardsUi.query),filter=cardsUi.filter;return S.cards.map((card,index)=>({card,index})).filter(({card})=>{if(!card||typeof card!=="object")return false;const matchesText=!query||cardTextKey(card.f).includes(query)||cardTextKey(card.b).includes(query);if(!matchesText)return false;if(filter==="due")return cardIsDue(card);if(filter==="learned")return Number(card.ivl)>=21;if(filter==="upcoming")return !cardIsDue(card)&&Number(card.ivl)<21;return true})}
-function refreshCardsDeck(resetIndex){cardsUi.deck=filteredCardEntries();if(resetIndex)cardsUi.index=0;else cardsUi.index=Math.max(0,Math.min(cardsUi.index,cardsUi.deck.length-1));cardsUi.flipped=false}
-function renderCardsContent(){const content=$("#cards-content");if(!content)return;if(!Array.isArray(S.cards)){content.innerHTML='<div class="m" role="alert">Не удалось загрузить список карточек.</div>';return}if(!cardsUi.deck)refreshCardsDeck(true);const all=S.cards,entries=filteredCardEntries(),learned=all.filter(card=>card&&Number(card.ivl)>=21).length,completion=all.length?Math.round(learned/all.length*100):0;let html=cloudSyncError?'<p class="m" role="alert">Не удалось синхронизировать изменения. Они сохранены на устройстве; повторите позже.</p>':"";html+=`<div class="m">Изучено: ${learned} из ${all.length}</div><div class="bar" role="progressbar" aria-label="Доля изученных карточек" aria-valuemin="0" aria-valuemax="${all.length||1}" aria-valuenow="${learned}"><i style="width:${completion}%"></i></div>`;
-if(!all.length){content.innerHTML=html+'<div class="c"><p>Пока нет карточек. Добавь их через Notes, English File или Inbox.</p></div>';return}
-if(!entries.length){content.innerHTML=html+'<div class="c"><p>Поиск или фильтр не нашли карточек.</p></div>';return}
-if(cardsUi.mode==="list"){html+=`<p class="m">Найдено карточек: ${entries.length}</p><div class="cards-list">${entries.map(({card,index})=>`<article class="c"><div class="row"><span class="pill">${esc(cardStatus(card))}</span><span class="m">Интервал: ${Number(card.ivl)||0} дн.</span></div><h3>${esc(card.f||"Без вопроса")}</h3><details><summary>Показать ответ</summary><div class="out">${esc(card.b||"Без ответа")}</div></details><div class="row"><button class="p" data-card-action="learn" data-card-index="${index}">Изучена</button><button class="s" data-card-action="review" data-card-index="${index}">Повторить</button></div></article>`).join("")}</div>`;content.innerHTML=html;return}
-const deck=cardsUi.deck||[],position=Math.min(cardsUi.index,deck.length-1),entry=deck[position],card=entry.card,progress=Math.round((position+1)/deck.length*100);html+=`<div class="row"><span class="m">Карточка ${position+1} из ${deck.length}</span><span class="pill">${esc(cardStatus(card))}</span></div><div class="bar" role="progressbar" aria-label="Прогресс просмотра карточек" aria-valuemin="1" aria-valuemax="${deck.length}" aria-valuenow="${position+1}"><i style="width:${progress}%"></i></div><button class="flashcard-face" data-card-action="flip" aria-label="Перевернуть карточку"><small>${cardsUi.flipped?"Ответ":"Вопрос"}</small>${esc(cardsUi.flipped?(card.b||"Без ответа"):(card.f||"Без вопроса"))}</button><div class="row"><button data-card-action="previous" ${position===0?"disabled":""}>Предыдущая</button><button data-card-action="flip">Перевернуть</button><button data-card-action="next" ${position===deck.length-1?"disabled":""}>Следующая</button><button data-card-action="shuffle">Перемешать</button></div><div class="row"><button class="p" data-card-action="learn" data-card-index="${entry.index}">Отметить изученной</button><button class="s" data-card-action="review" data-card-index="${entry.index}">Требует повторения</button></div>`;content.innerHTML=html}
-function handleCardsAction(event){const button=event.target.closest("[data-card-action]");if(!button)return;const action=button.dataset.cardAction;if(action==="flip"){cardsUi.flipped=!cardsUi.flipped;renderCardsContent();return}if(action==="previous"||action==="next"){const deck=cardsUi.deck||[];cardsUi.index=Math.max(0,Math.min(cardsUi.index+(action==="next"?1:-1),deck.length-1));cardsUi.flipped=false;renderCardsContent();return}if(action==="shuffle"){cardsUi.deck=filteredCardEntries();for(let i=cardsUi.deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[cardsUi.deck[i],cardsUi.deck[j]]=[cardsUi.deck[j],cardsUi.deck[i]]}cardsUi.index=0;cardsUi.flipped=false;renderCardsContent();return}if(action==="learn"||action==="review"){const card=S.cards[Number(button.dataset.cardIndex)];if(!card)return;if(action==="learn"){card.ivl=Math.max(21,Number(card.ivl)||0);const due=Number(card.due);card.due=Math.max(Number.isFinite(due)?due:today(),today()+card.ivl)}else{card.ivl=0;card.due=today()}save();refreshCardsDeck(false);renderCardsContent()}}
-function vCards(){if(!Array.isArray(S.cards)){$("#v").innerHTML='<div class="c"><h2>Карточки</h2><p class="m" role="alert">Не удалось загрузить список карточек.</p></div>';return}refreshCardsDeck(true);$("#v").innerHTML=`<div class="c"><h2>Карточки</h2><p class="m">Поиск работает по вопросу и ответу. Фильтр использует сроки повторения и интервалы из карточек.</p><div class="cards-controls"><label>Поиск<input id="cards-search" type="search" value="${esc(cardsUi.query)}" placeholder="Слово или перевод"></label><label>Фильтр<select id="cards-filter"><option value="all">Все карточки</option><option value="due">К повторению</option><option value="learned">Изученные</option><option value="upcoming">В очереди</option></select></label></div><div class="row" id="cards-modes"><button data-cards-mode="study">Изучение</button><button data-cards-mode="list">Все карточки</button></div><div id="cards-content" aria-live="polite"></div></div>`;$("#cards-search").value=cardsUi.query;$("#cards-filter").value=cardsUi.filter;$("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(button=>{button.setAttribute("aria-pressed",String(button.dataset.cardsMode===cardsUi.mode));if(button.dataset.cardsMode===cardsUi.mode)button.classList.add("p")});$("#cards-search").oninput=event=>{cardsUi.query=event.target.value;refreshCardsDeck(true);renderCardsContent()};$("#cards-filter").onchange=event=>{cardsUi.filter=event.target.value;refreshCardsDeck(true);renderCardsContent()};$("#cards-modes").onclick=event=>{const button=event.target.closest("[data-cards-mode]");if(!button)return;cardsUi.mode=button.dataset.cardsMode;$("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(item=>{item.setAttribute("aria-pressed",String(item===button));item.classList.toggle("p",item===button)});renderCardsContent()};$("#cards-content").onclick=handleCardsAction;renderCardsContent()}
+function cardStatus(card){if(card.isNew)return "Новая";if(cardIsDue(card))return "К повторению";if(Number(card.ivl)>=21)return "Изучена";return "В процессе"}
+function filteredCardEntries(){const query=cardTextKey(cardsUi.query),filter=cardsUi.filter;return S.cards.map((card,index)=>({card,index})).filter(({card})=>{if(!card||typeof card!=="object")return false;const matchesText=!query||cardTextKey(card.f).includes(query)||cardTextKey(card.b).includes(query);if(!matchesText)return false;if(filter==="new")return card.isNew;if(filter==="due")return !card.isNew&&cardIsDue(card);if(filter==="learned")return Number(card.ivl)>=21;if(filter==="upcoming")return !card.isNew&&!cardIsDue(card)&&Number(card.ivl)<21;return true})}
+function refreshCardsDeck(resetIndex){let entries=filteredCardEntries();if(cardsUi.mode==="study")entries=entries.filter(({card})=>!cardsUi.reviewedIds.includes(String(card.id)));cardsUi.deck=entries;if(resetIndex)cardsUi.index=0;else cardsUi.index=Math.max(0,Math.min(cardsUi.index,cardsUi.deck.length-1));cardsUi.flipped=false}
+function renderCardsContent(){
+  const content=$("#cards-content");if(!content)return;
+  const all=S.cards,entries=filteredCardEntries(),deck=cardsUi.deck||[],learned=all.filter(card=>card&&Number(card.ivl)>=21).length,completion=all.length?Math.round(learned/all.length*100):0;
+  let html=cloudSyncError?'<p class="m" role="alert">Не удалось синхронизировать изменения. Они сохранены на устройстве; повторите позже.</p>':"";
+  html+=`<div class="m">Изучено: ${learned} из ${all.length}</div><div class="bar" role="progressbar" aria-label="Доля изученных карточек" aria-valuemin="0" aria-valuemax="${all.length||1}" aria-valuenow="${learned}"><i style="width:${completion}%"></i></div>`;
+  if(!all.length){content.innerHTML=html+'<div class="c"><p>Пока нет карточек. Добавь их через Notes, English File или Inbox.</p></div>';return}
+  if(!entries.length){content.innerHTML=html+'<div class="c"><p>Поиск или фильтр не нашли карточек.</p></div>';return}
+  if(cardsUi.mode==="list"){
+    html+=`<p class="m">Найдено карточек: ${entries.length}</p><div class="cards-list">${entries.map(({card,index})=>`<article class="c"><div class="row"><span class="pill">${esc(cardStatus(card))}</span><span class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0}</span></div><h3>${esc(card.f||"Без вопроса")}</h3><details><summary>Показать ответ</summary><div class="out">${esc(card.b||"Без ответа")}</div></details><div class="row"><button class="p" data-card-action="study-index" data-card-index="${index}">Изучать</button></div></article>`).join("")}</div>`;
+    content.innerHTML=html;return
+  }
+  if(!deck.length){content.innerHTML=html+'<div class="c"><h2>Карточки пройдены</h2><p>В этом просмотре больше нет карточек.</p><button class="p" data-card-action="restart">Начать снова</button></div>';return}
+  const position=Math.min(cardsUi.index,deck.length-1),entry=deck[position],percent=Math.round((position+1)/deck.length*100);
+  html+=reviewCardMarkup(entry.card,"card",cardsUi.flipped,{label:`Карточка ${position+1} из ${deck.length}`,percent});
+  html+=`<div class="row"><button data-card-action="previous" ${position===0?"disabled":""}>Предыдущая</button><button data-card-action="flip">Перевернуть</button><button data-card-action="next" ${position===deck.length-1?"disabled":""}>Следующая</button><button data-card-action="shuffle">Перемешать</button></div>`;
+  content.innerHTML=html;
+}
+function handleCardsAction(event){
+  const button=event.target.closest("[data-card-action]");if(!button)return;
+  const action=button.dataset.cardAction,deck=cardsUi.deck||[];
+  if(action==="flip"){cardsUi.flipped=!cardsUi.flipped;renderCardsContent();return}
+  if(action==="previous"||action==="next"){cardsUi.index=Math.max(0,Math.min(cardsUi.index+(action==="next"?1:-1),deck.length-1));cardsUi.flipped=false;renderCardsContent();return}
+  if(action==="shuffle"){for(let i=deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]]}cardsUi.index=0;cardsUi.flipped=false;renderCardsContent();return}
+  if(action==="restart"){cardsUi.reviewedIds=[];refreshCardsDeck(true);renderCardsContent();return}
+  if(action==="study-index"){
+    cardsUi.mode="study";cardsUi.reviewedIds=[];refreshCardsDeck(true);
+    cardsUi.index=cardsUi.deck.findIndex(entry=>entry.index===Number(button.dataset.cardIndex));
+    $("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(item=>{const active=item.dataset.cardsMode==="study";item.setAttribute("aria-pressed",String(active));item.classList.toggle("p",active)});
+    renderCardsContent();return
+  }
+  if(action==="rate"&&cardsUi.flipped){
+    const card=deck[cardsUi.index]&&deck[cardsUi.index].card;if(!card)return;
+    gradeCard(card,button.dataset.rating);cardsUi.reviewedIds.push(String(card.id));refreshCardsDeck(false);renderCardsContent();
+  }
+}
+function vCards(){
+  if(!Array.isArray(S.cards)){$("#v").innerHTML='<div class="c"><h2>Карточки</h2><p class="m" role="alert">Не удалось загрузить список карточек.</p></div>';return}
+  cardsUi.reviewedIds=[];refreshCardsDeck(true);
+  $("#v").innerHTML=`<div class="c"><h2>Карточки</h2><p class="m">Сначала вспомни ответ, затем открой карточку и выбери оценку. Новые и ожидающие повторения выделены отдельно в Daily Review.</p><div class="cards-controls"><label>Поиск<input id="cards-search" type="search" value="${esc(cardsUi.query)}" placeholder="Слово или перевод"></label><label>Фильтр<select id="cards-filter"><option value="all">Все карточки</option><option value="new">Новые</option><option value="due">К повторению</option><option value="learned">Изученные</option><option value="upcoming">В очереди</option></select></label></div><div class="row" id="cards-modes"><button data-cards-mode="study">Изучение</button><button data-cards-mode="list">Все карточки</button></div><div id="cards-content" aria-live="polite"></div></div>`;
+  $("#cards-search").value=cardsUi.query;$("#cards-filter").value=cardsUi.filter;
+  $("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(button=>{button.setAttribute("aria-pressed",String(button.dataset.cardsMode===cardsUi.mode));if(button.dataset.cardsMode===cardsUi.mode)button.classList.add("p")});
+  $("#cards-search").oninput=event=>{cardsUi.query=event.target.value;cardsUi.reviewedIds=[];refreshCardsDeck(true);renderCardsContent()};
+  $("#cards-filter").onchange=event=>{cardsUi.filter=event.target.value;cardsUi.reviewedIds=[];refreshCardsDeck(true);renderCardsContent()};
+  $("#cards-modes").onclick=event=>{const button=event.target.closest("[data-cards-mode]");if(!button)return;cardsUi.mode=button.dataset.cardsMode;refreshCardsDeck(true);$("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(item=>{item.setAttribute("aria-pressed",String(item===button));item.classList.toggle("p",item===button)});renderCardsContent()};
+  $("#cards-content").onclick=handleCardsAction;renderCardsContent();
+}
 function vNotes(){$("#v").innerHTML=`<div class="c"><h2>Заметка / текст</h2><textarea id="nt" rows="6" placeholder="Вставь правило или пиши стилусом (Samsung переведёт рукопись в текст). Выдели кусок и нажми кнопку."></textarea>
 <div class="row"><button class="p" id="ai">Спросить ИИ</button><button class="s" id="tc">В карточки</button><button id="sn">Сохранить заметку</button></div><div id="ao" class="out" hidden></div></div>
 <div class="c"><h2>Мои заметки</h2>${S.notes.map(n=>`<details><summary>${esc(n.t.slice(0,50))}</summary><div style="white-space:pre-wrap">${esc(n.t)}</div><button data-d="${n.id}">Удалить</button></details>`).join("")||'<div class="m">Пока нет заметок.</div>'}</div>`;
@@ -191,7 +557,7 @@ const sel=()=>{const t=$("#nt");return t.value.slice(t.selectionStart,t.selectio
 $("#ai").onclick=()=>{const s=sel();if(!s)return;$("#ao").hidden=false;ask(`Я учу английский (B1→B2). Объясни нюансы этого фрагмента, исключения и 2 примера:\n${s}`,$("#ao"))};
 $("#tc").onclick=async()=>{const s=sel();if(!s)return;$("#ao").hidden=false;const a=await ask(`Сделай ответ для карточки (максимум 2 строки: перевод/смысл + пример) для: ${s}`,$("#ao"));if(a){const added=addCard(s,a);$("#ao").textContent+=added?"\n✓ Добавлено в карточки":"\nТакая карточка уже есть"}};
 $("#sn").onclick=()=>{const t=$("#nt").value.trim();if(t){S.notes.unshift({id:uid(),t});save();vNotes()}};
-$("#v").onclick=e=>{const d=e.target.dataset.d;if(d){S.notes=S.notes.filter(n=>n.id!==d);save();vNotes()}}}
+$("#v").onclick=e=>{const d=e.target.dataset.d;if(d){S.notes=S.notes.filter(n=>n.id!==d);S.pendingDeletes.notes.push(String(d));S.pendingDeletes.notes=[...new Set(S.pendingDeletes.notes)];save();vNotes()}}}
 let sw=0,tp=null;
 function vSpeak(){const w=SW[sw%SW.length],ls=[...LINK].sort(()=>Math.random()-.5).slice(0,3);tp=tp||TOP[Math.floor(Math.random()*TOP.length)];
 $("#v").innerHTML=`<div class="c"><h2>Тренажёр замен</h2><div style="font-size:24px">${esc(w[0])}</div><div class="m">Придумай свою фразу с заменой, потом открой варианты.</div><div class="row"><button class="p" id="op">Варианты</button><button id="nx">Дальше</button></div><div id="sw" class="out" hidden>${w[1].map(esc).join(" · ")}\n${esc(w[2])}</div></div>
@@ -206,7 +572,7 @@ function vFile(){$("#v").innerHTML=`<div class="c"><h2>Oxford English File Inter
 $("#v").onclick=async e=>{const d=e.target.dataset;if(d.u!=null){let added=0,existing=0;UN[d.u][2].forEach(w=>{if(addCard(w,"Придумай предложение: "+UN[d.u][0]))added++;else existing++});e.target.textContent=existing?`Добавлено ${added}, уже было ${existing}`:"✓ Добавлено"}if(d.a!=null){const o=$("#uo"+d.a);o.hidden=false;ask(`Учебник Oxford English File Intermediate Plus, ${UN[d.a][0]}. Дай 3 исключения по грамматике и 10 разговорных конструкций B2 для speaking.`,o)}}}
 function vInbox(){$("#v").innerHTML=`<div class="c"><h2>Inbox</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
 $("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){if(addCard(p[0],p.slice(1).join("\n")))c++;else duplicateCards++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}${duplicateCards?`, повторов пропущено ${duplicateCards}`:""}.`;$("#ib").value=""}}
-$("#nav").onclick=e=>{const k=e.target.dataset.k;if(k){S.tab=k;save();show()}};
+$("#nav").onclick=e=>{const k=e.target.dataset.k;if(k){if(S.tab!==k)reviewUi.flipped=false;S.tab=k;save();show()}};
 $("#gear").onclick=()=>$("#theme").hidden=!$("#theme").hidden;
 $("#theme").onclick=e=>{const t=e.target.dataset.t;if(t){S.theme=t;save();theme()}};
 $("#grad").onclick=()=>{try{localStorage.setItem("eng-wall","linear-gradient(150deg,#c9d3bd,#e6d9bd)")}catch(e){}S.theme="wall";save();theme()};
@@ -222,7 +588,7 @@ const SEEDV=[["1. Добавление мысли","Also|также\nMoreover|б
 const PIT={"However":"⚠ After However — запятая; это не соединяет два предложения без точки","although":"⚠ although + целое предложение (не + noun); although … but ✗","due to":"⚠ due to + существительное; перед предложением → because","I’m into it":"⚠ be into + noun / -ing","I’m interested in":"⚠ interested IN + -ing","I’m fond of":"⚠ fond OF + -ing","I spend a lot of time":"⚠ spend time + -ing (не to do)","Besides":"⚠ besides = кроме того; beside = рядом","People tend to…":"⚠ tend to + V","Personally, I prefer…":"⚠ prefer + -ing / to + V; prefer A to B","since":"⚠ since в начале предложения = так как; since + точка времени — другое значение"};
 const SEEDN=[["Passive voice","BE + V3. Важно не кто делает, а что сделано.\nPresent: am/is/are + V3 · Past: was/were + V3 · Present Perfect: have/has been + V3 · Future: will be + V3 · Continuous: is being + V3.\n⚠ The homework has done ✗ → has been done ✓. by — только если важно, кто: directed by Nolan.\nЧасто: books, films, homework, languages, songs."],["Relative clauses","who — люди; which — предметы/животные; that — люди и предметы; whose — чей; where — где; when — когда.\n⚠ who/which/that можно опустить, если они НЕ подлежащее: The book I bought ✓, The girl I know ✓. Если после них идёт глагол (The girl who sings) — убрать нельзя.\nDefining (без запятых, нужно для уточнения): The girl who was invited came. Non-defining (запятые, доп. инфо): Elizabeth, who was invited, came.\nwho — оба типа; which — лучше для non-defining; that — только defining."],["Wish / If only","wish / if only + Past Simple — сожаление о настоящем: I wish I could take a selfie. If only — сильнее, чем wish.\nwish / if only + subject + would — хотим изменить поведение/ситуацию, это раздражает: I wish galleries would give more space.\n⚠ Про прошлое — Past Perfect: I wish I had passed my exam (в твоей заметке было passed — для прошлого нужно had passed)."],["Modals","must — обязанность изнутри, лично важно: I must study. mustn’t — ЗАПРЕЩЕНО.\nhave to — приходится (правило, обстоятельства): I have to wake up at 6. don’t have to — не обязательно (можешь, но не обязан).\nneed to — нужно, внутренняя необходимость. don’t need to / needn’t — не нужно.\n⚠ haven’t to ✗: have to — обычный глагол → do/does/did + have to.\ncan — могу сейчас; can’t / cannot (формальнее). could — мог в прошлом / вежливо (Could you help me?) / возможность. may — возможность, формальнее. might — менее уверенно, чем may.\nbe able to — где can нельзя: I will can swim ✗ → I will be able to swim; perfect-времена, gerund (being able to).\nwill — будущее и предсказание: I think it will rain."],["Possessives","’s — для людей; of — между предметами (noun + of + noun).\nСлово на -s: только ’ (workers’ job, students’ work).\nМожно опустить house/home/shop: I go to my parents’.\nTom and Mary’s (общее) ≠ Tom’s and Mary’s (у каждого своё).\nof + притяжательное местоимение / имя / noun + ’s после a/an/this/that."],["with + noun + …","with + noun + V-ing — причина в активе/процессе: With my classmate often lying, I hate her.\nwith + noun + V3 — пассив: With my dish eaten, I felt upset."],["Gerund vs Infinitive","TO + V: цель (I need time to study); после be + прил. (glad to hear); глагол + person (told me to wait); too/enough + прил. (too young to be); would like/love/prefer/hate (I’d like to eat); wh- (I don’t know what to do).\n-ING: подлежащее (Cheating isn’t allowed); после предлогов (best in cheating); spend/waste + time/money (spend money playing); like/love/hate/prefer/don’t mind (I hate studying); not + -ing (I love not having to go).\nV без to: после do/does/did (He didn’t ask); после модальных (should remember); make/let + person (She made me cry).\n⚠ look forward TO и be into — to/into предлоги → дальше -ing."]];
 const SEEDC=[["The homework has ___ done. (passive)","been → has been done (has done ✗)"],["I ___ swim next year (can + will)","will be able to swim (will can ✗)"],["«Тебе не обязательно» — mustn’t или don’t have to?","don’t have to (mustn’t = запрещено)"],["I wish I ___ (can) take a selfie.","could (wish + Past Simple)"],["The girl who I know — можно убрать who?","Да: The girl I know. (who не подлежащее)"],["Elizabeth ___ was invited ___ came — запятые?","Да, non-defining: запятые, that нельзя"],["He made me ___ (cry).","cry — make/let + person + V без to"],["I’m the best ___ cheating.","in — после предлога -ing"],["Tom and Mary’s house — чей?","общий дом; у каждого свой: Tom’s and Mary’s"]];
-function seed(){if(S.seeded)return;let i=0;const mk=(f,b)=>{if(hasCard(f,b))return;S.cards.push({id:newCardId(),f,b,due:today()+Math.floor(i++/10),ivl:0,ease:2.3})};SEEDV.forEach(s=>s[1].split("\n").forEach(l=>{const[p,q]=l.split("|");mk(p,q+(PIT[p]?"\n"+PIT[p]:""))}));SEEDC.forEach(c=>mk(c[0],c[1]));SEEDV.forEach(s=>S.notes.push({id:uid(),t:s[0]+"\n"+s[1].split("\n").map(x=>x.replace("|"," — ")).join("\n")}));SEEDN.forEach(n=>S.notes.push({id:uid(),t:n[0]+"\n"+n[1]}));S.seeded=1;save()}
+function seed(){if(S.seeded)return;let i=0;const mk=(f,b)=>{if(hasCard(f,b))return;S.cards.push({id:newCardId(),f,b,due:today()+Math.floor(i++/10),ivl:0,ease:2.3,reps:0,lapses:0,streak:0,lastReview:null,lastReviewAt:0,isNew:true,srsVersion:1})};SEEDV.forEach(s=>s[1].split("\n").forEach(l=>{const[p,q]=l.split("|");mk(p,q+(PIT[p]?"\n"+PIT[p]:""))}));SEEDC.forEach(c=>mk(c[0],c[1]));SEEDV.forEach(s=>S.notes.push({id:uid(),t:s[0]+"\n"+s[1].split("\n").map(x=>x.replace("|"," — ")).join("\n")}));SEEDN.forEach(n=>S.notes.push({id:uid(),t:n[0]+"\n"+n[1]}));S.seeded=1;save()}
 function theme(){const u=S.ui||{},r=document.documentElement,st=r.style,g=S.theme!=="bento";r.dataset.theme=g?S.theme:"";st.setProperty("--op",u.op??(g?.65:1));st.setProperty("--bl",(u.bl??(g?14:0))+"px");st.setProperty("--acc",u.acc||"#8fa58b");st.setProperty("--ai",u.ai||"#1f261d");st.setProperty("--fs",u.fs||1);st.setProperty("--dn",u.dn||1);document.body.style.backgroundImage=S.theme==="wall"?(WALL||"linear-gradient(150deg,#c9d3bd,#e6d9bd)"):(S.theme==="sage"?"linear-gradient(160deg,#8da086,#5f7358)":"");const o=$("#op"),b=$("#bl");if(o){o.value=(u.op??(g?.65:1))*100;b.value=u.bl??(g?14:0)}}
 async function loadWall(){try{const s=await COL.doc("wall").get();if(s.exists){WALL="url("+s.data().d+")";try{localStorage.setItem("eng-wall",WALL)}catch(e){}theme()}}catch(e){}}
 $("#theme").oninput=e=>{const t=e.target;if(t.id==="op"||t.id==="bl"){S.ui=S.ui||{};S.ui[t.id]=t.id==="op"?t.value/100:+t.value;save();theme()}};
@@ -271,6 +637,8 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
 
   async function bootApp() {
     showMessage("Загружаем твои данные...");
+    cloudSyncReady = false;
+    cloudSnapshotReady = false;
 
     try {
       const store = getSupabaseStore();
@@ -288,6 +656,16 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
         store.getSettings()
       ]);
 
+      assertCloudRows(cards, "flashcards");
+      assertCloudRows(notes, "notes");
+      assertCloudRows(errors, "errors");
+      assertLocalRecords(S.cards, "flashcards");
+      assertLocalRecords(S.notes, "notes");
+      assertLocalRecords(S.errors, "errors");
+      if (settings != null && (typeof settings !== "object" || Array.isArray(settings))) {
+        throw new Error("Cloud settings response is incomplete.");
+      }
+
       const cloudIsEmpty =
         cards.length === 0 &&
         notes.length === 0 &&
@@ -301,30 +679,35 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
           store.saveRecords("flashcards", S.cards),
           store.saveRecords("notes", S.notes),
           store.saveRecords("errors", S.errors),
-          store.saveSettings({
-            theme: S.theme,
-            tab: S.tab,
-            cur: S.cur,
-            seeded: S.seeded,
-            ui: S.ui
-          })
+          store.saveSettings(syncSettingsPayload())
         ]);
       } else {
-        S.cards = cards.map(row => row.data);
-        S.notes = notes.map(row => row.data);
-        S.errors = errors.map(row => row.data);
-
-        if (settings) {
-          S = { ...S, ...settings };
+        const localCards=S.cards,localNotes=S.notes,localErrors=S.errors;
+        const localSrs=S.srs,localPending=S.pendingDeletes;
+        S.pendingDeletes=mergePendingDeletes(localPending,settings&&settings.pendingDeletes);
+        const withoutPending=(rows,table)=>rows.filter(row=>!S.pendingDeletes[table].includes(String(row.data.id)));
+        S.cards=mergeRecords(localCards.filter(card=>!S.pendingDeletes.flashcards.includes(String(card.id))),withoutPending(cards,"flashcards"),"flashcards").map(migrateCardSrs);
+        S.notes=mergeRecords(localNotes.filter(note=>!S.pendingDeletes.notes.includes(String(note.id))),withoutPending(notes,"notes"),"notes");
+        S.errors=mergeRecords(localErrors.filter(item=>!S.pendingDeletes.errors.includes(String(item.id))),withoutPending(errors,"errors"),"errors");
+        if(settings){
+          ["theme","tab","cur","seeded","ui"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
         }
-
+        S.srs=mergeSrsState(localSrs,settings&&settings.srs);
+        migrateAppSrsState();
         save();
       }
 
+      if (!isCompleteLocalSnapshot(false)) {
+        throw new Error("Local data snapshot is incomplete; cloud sync remains disabled.");
+      }
+      cloudSnapshotReady = true;
       cloudSyncReady = true;
-hideAuth();
-show();
+      hideAuth();
+      show();
+      save();
     } catch (error) {
+      cloudSyncReady = false;
+      cloudSnapshotReady = false;
       console.error("App boot error:", error);
       showMessage("Ошибка загрузки данных: " + error.message, true);
       showAuth();
