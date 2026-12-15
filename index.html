@@ -9,9 +9,9 @@
 :root[data-theme="wall"]{--card:#fbf8f2;--ink:#222;--mute:#444;--line:rgba(255,255,255,.5);--glass:1}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
-body{background:var(--bg) center/cover fixed;color:var(--ink);font:calc(16px*var(--fs,1))/1.45 -apple-system,"Segoe UI",Roboto,sans-serif;padding:12px 12px calc(86px + env(safe-area-inset-bottom,0px))}
-[data-theme="sage"] .c,[data-theme="wall"] .c,[data-theme="sage"] nav,[data-theme="wall"] nav{backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-h1{font-size:22px;margin:4px 4px 10px;display:flex;justify-content:space-between;align-items:center}
+body{background:var(--bg) center/cover fixed;color:var(--ink);font:calc(16px*var(--fs,1))/1.45 -apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+[data-theme="sage"] .c,[data-theme="wall"] .c,[data-theme="sage"] #sidebar,[data-theme="wall"] #sidebar{backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+h1{font-size:22px;margin:0}
 h2{font-size:17px;margin:0 0 8px}
 .c{background:color-mix(in srgb,var(--card) calc(var(--op)*100%),transparent);backdrop-filter:blur(var(--bl,0px));-webkit-backdrop-filter:blur(var(--bl,0px));border:1px solid var(--line);border-radius:22px;padding:calc(14px*var(--dn,1));margin-bottom:calc(10px*var(--dn,1))}.it{margin:8px 0}
 .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
@@ -20,12 +20,61 @@ h2{font-size:17px;margin:0 0 8px}
 button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:40px}
 button.p{background:var(--acc);border-color:var(--acc);color:var(--ai,#1f261d)}
 button.s{background:var(--sand);border-color:var(--sand)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 65%,transparent);outline-offset:2px}
 textarea,input{width:100%;font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:16px;padding:10px;resize:vertical}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
 .pill{display:inline-block;background:var(--sand);color:#2e2f2c;border-radius:999px;padding:2px 10px;font-size:13px;margin:2px}
-nav{position:fixed;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--card) calc(var(--op)*100%),transparent);backdrop-filter:blur(var(--bl,0px));border:1px solid var(--line);border-radius:26px;display:flex;justify-content:space-around;padding:6px}
-nav button{border:0;background:none;font-size:12px;padding:6px 4px;flex:1;border-radius:18px}
-nav button.on{background:var(--acc);color:var(--ai,#1f261d)}
+#app-shell{min-height:100vh}
+#sidebar{position:fixed;inset:0 auto 0 0;z-index:20;width:252px;padding:24px 14px;background:color-mix(in srgb,var(--card) calc(var(--op)*100%),transparent);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:22px}
+.brand{display:flex;align-items:center;gap:10px;padding:0 10px;font-weight:750;font-size:18px}
+.brand-mark{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--acc);color:var(--ai,#1f261d)}
+#nav{display:flex;flex-direction:column;gap:5px}
+#nav button{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:9px 12px;border:0;border-radius:14px;background:transparent;text-align:left}
+#nav button:hover{background:color-mix(in srgb,var(--acc) 13%,transparent)}
+#nav button.on{background:var(--acc);color:var(--ai,#1f261d);font-weight:650}
+.nav-icon{width:24px;text-align:center;font-size:18px}
+.sidebar-footer{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);color:var(--mute);font-size:12px}
+.app-main{min-width:0;margin-left:252px;padding:24px clamp(20px,4vw,52px) 48px}
+.app-topbar{display:flex;align-items:center;gap:14px;max-width:1180px;margin:0 auto 20px}
+.app-topbar-copy{min-width:0;flex:1}
+.app-topbar h1{font-size:25px;line-height:1.2}
+.app-topbar p{margin:5px 0 0;color:var(--mute);font-size:13px}
+.icon-button{width:42px;padding:0;border-radius:14px;font-size:19px}
+#menu-toggle,#drawer-shade{display:none}
+#section-nav{display:flex;gap:7px;max-width:1180px;margin:0 auto 18px;overflow-x:auto;padding:2px 1px 8px;scrollbar-width:thin}
+#section-nav:empty{display:none}
+#section-nav button{flex:0 0 auto;min-height:38px;padding:7px 13px;border-radius:12px;background:transparent}
+#section-nav button.on{background:color-mix(in srgb,var(--acc) 23%,var(--card));border-color:var(--acc);font-weight:650}
+#v{max-width:1180px;margin:0 auto}
+.hero{padding:24px;background:linear-gradient(125deg,color-mix(in srgb,var(--acc) 30%,var(--card)),var(--card))}
+.hero h2{font-size:24px}
+.hero p{max-width:700px}
+.dashboard-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(250px,1fr);gap:14px}
+.dashboard-grid .c{margin:0}
+.dashboard-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.dashboard-actions button{min-height:56px;text-align:left;border-radius:16px}
+.metric-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}
+.metric{padding:14px;border:1px solid var(--line);border-radius:16px}
+.metric .big{margin-top:5px}
+.dashboard-list{display:grid;gap:8px}
+.dashboard-item{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.dashboard-item:first-child{border-top:0}
+.section-heading{margin:0 0 12px}
+.section-heading h2{font-size:20px}
+.analytics-list{display:grid;gap:12px}
+.analytics-line{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,2fr) auto;gap:10px;align-items:center}
+.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.settings-grid .c{margin:0}
+.practice-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.practice-option{min-height:120px;padding:16px;border-radius:18px;text-align:left}
+.practice-option strong{display:block;margin-bottom:6px}
+.pe-shell{display:grid;gap:12px;min-width:0}.pe-shell .c{margin:0}#connection-status{max-width:1180px;margin:0 auto 12px;border-color:var(--sand)}.pe-intro,.pe-progress-top,.pe-question-meta{display:flex;align-items:center;justify-content:space-between;gap:12px}.pe-intro{padding:18px}.pe-intro-copy{min-width:0}.pe-intro h2{font-size:21px;margin:6px 0}.pe-level{display:grid;justify-items:center;gap:2px;min-width:94px;padding:10px;border:1px solid var(--line);border-radius:16px}.pe-level strong{font-size:25px}.pe-level small{color:var(--mute);font-size:11px}.pe-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.pe-controls label{display:grid;gap:5px;color:var(--mute);font-size:13px}.pe-controls select{width:100%;border-radius:14px}.pe-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(230px,1fr);align-items:start;gap:12px}.pe-main,.pe-side{display:grid;gap:12px;min-width:0}.pe-progress-top{margin-bottom:10px}.pe-progress-top>div:first-child{display:grid;gap:2px}.pe-total{display:grid;text-align:right}.pe-question h3,.pe-side h3,.pe-empty h3{margin:0 0 8px}.pe-question-meta{justify-content:flex-start;flex-wrap:wrap;margin-bottom:12px}.pe-prompt{font-size:18px;line-height:1.55;overflow-wrap:anywhere}.pe-options,.pe-recommendations{display:grid;gap:8px}.pe-options button{min-height:52px;border-radius:15px;text-align:left;white-space:normal;overflow-wrap:anywhere}.pe-submit,.pe-next{min-height:50px;margin-top:8px}.pe-feedback{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:16px}.pe-feedback h3{margin:0 0 8px}.pe-feedback p{margin:6px 0}.pe-feedback-correct{background:color-mix(in srgb,#4f8d62 12%,var(--card))}.pe-feedback-incorrect{background:color-mix(in srgb,#b65b50 10%,var(--card))}.pe-actions{justify-content:flex-start}.pe-recommendation{display:grid;gap:3px;min-height:52px;border-radius:14px;text-align:left;white-space:normal}.pe-recommendation small{color:var(--mute)}.pe-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.pe-metrics>div{display:grid;gap:2px;padding:9px;border:1px solid var(--line);border-radius:13px}.pe-metrics b{font-size:20px}.pe-empty{padding:22px}.pe-empty button{margin-top:8px}
+.choice-list{display:grid;gap:8px;margin:12px 0}
+.choice-list button{border-radius:14px;text-align:left}
+.choice-list button.correct{border-color:#4f8d62;background:color-mix(in srgb,#4f8d62 16%,var(--card))}
+.choice-list button.incorrect{border-color:#b65b50;background:color-mix(in srgb,#b65b50 14%,var(--card))}
+.practice-passage{font-size:17px;line-height:1.75}
+.settings-theme-slot{margin-top:12px}
 .out{white-space:pre-wrap;background:rgba(143,165,139,.18);border-radius:16px;padding:10px;margin-top:8px}
 details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 .bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
@@ -41,7 +90,9 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 .review-ratings button{min-height:56px;padding:8px 4px;white-space:normal}
 .review-ratings small{display:block;font-size:11px}
 .review-card{min-height:180px}
-@media(max-width:440px){nav button{min-width:0;font-size:10px;line-height:1.15;padding:6px 1px;overflow-wrap:anywhere}}
+@media(max-width:980px) and (min-width:721px){#sidebar{width:220px}.app-main{margin-left:220px;padding:20px}.dashboard-grid{grid-template-columns:1fr}}
+@media(max-width:720px){#sidebar{width:min(300px,86vw);transform:translateX(-105%);transition:transform .2s ease;box-shadow:none}.menu-open #sidebar{transform:translateX(0);box-shadow:0 0 40px rgba(0,0,0,.2)}#drawer-shade{position:fixed;inset:0;z-index:19;background:rgba(20,22,18,.35)}.menu-open #drawer-shade{display:block}.app-main{margin:0;padding:12px 14px 28px}.app-topbar{margin-bottom:14px}.app-topbar h1{font-size:21px}.app-topbar p{font-size:12px}#menu-toggle{display:inline-block}.dashboard-grid{grid-template-columns:1fr}.dashboard-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{padding:18px}.hero h2{font-size:21px}.review-ratings{gap:5px}.review-ratings button{font-size:13px}.pe-grid{grid-template-columns:1fr}.pe-controls{grid-template-columns:1fr}.pe-intro{align-items:flex-start}.pe-prompt{font-size:17px}.pe-options button{min-height:56px}}
+@media(max-width:390px){.app-main{padding:10px}.app-topbar{gap:8px}.dashboard-actions{grid-template-columns:1fr}.analytics-line{grid-template-columns:minmax(75px,1fr) minmax(65px,1.2fr) auto;gap:6px;font-size:13px}}
 </style></head><body>
 <div id="auth-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:#f5f1e9; align-items:center; justify-content:center; padding:20px;">
   <div class="c" style="width:100%; max-width:380px; padding:28px;">
@@ -60,7 +111,24 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
     <p id="auth-message" role="status" aria-live="polite" style="margin-top:16px; text-align:center;"></p>
   </div>
 </div>
-<h1><span>English · B2</span><span><button id="gear" aria-label="Темы">🎨</button></span></h1>
+<div id="app-shell">
+<aside id="sidebar" aria-label="Основная навигация">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">B2</span><span>English Trainer</span></div>
+  <nav id="nav" aria-label="Основные разделы"></nav>
+  <div class="sidebar-footer">B2 · Personal learning space</div>
+</aside>
+<div id="drawer-shade"></div>
+<div class="app-main">
+  <header class="app-topbar">
+    <button id="menu-toggle" class="icon-button" aria-label="Открыть меню" aria-expanded="false">☰</button>
+    <div class="app-topbar-copy"><h1 id="section-title">Dashboard</h1><p id="section-description"></p></div>
+    <button id="gear" class="icon-button" aria-label="Настройки и оформление">⚙</button>
+  </header>
+  <div id="connection-status" class="c m" role="status" aria-live="polite" hidden></div>
+  <div id="section-nav" aria-label="Подразделы"></div>
+  <main id="v"></main>
+</div>
+</div>
 <div id="theme" class="c" hidden>
 <h2>Theme Studio</h2>
 <div class="row"><button data-t="bento">Clean Bento</button><button data-t="sage">Sage Glass</button><button data-t="wall">Свой фон</button></div>
@@ -69,14 +137,26 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <div class="row">Акцент: <button data-a="#8fa58b" data-ai="#1f261d" style="background:#8fa58b;width:36px;padding:0" aria-label="шалфей"></button><button data-a="#8aa4b8" data-ai="#1f261d" style="background:#8aa4b8;width:36px;padding:0" aria-label="пыльно-синий"></button><button data-a="#d9c7a0" data-ai="#2e2f2c" style="background:#d9c7a0;width:36px;padding:0" aria-label="песок"></button><button data-a="#b9aed0" data-ai="#1f261d" style="background:#b9aed0;width:36px;padding:0" aria-label="лаванда"></button><button data-a="#4a4d48" data-ai="#ffffff" style="background:#4a4d48;width:36px;padding:0" aria-label="графит"></button></div>
 <div class="row"><button data-f="0.9">A−</button><button data-f="1">A</button><button data-f="1.15">A+</button><button id="dn">Плотность</button></div>
 <div class="m" id="sync"></div></div>
-<main id="v"></main>
-<nav id="nav"></nav>
+<div id="theme-parking" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
 <script src="supabase-store.js"></script>
+<script src="practice-content.js"></script>
+<script src="practice-engine.js"></script>
 
 <script>
-const TABS=[["today","Today"],["review","Review"],["cards","Карточки"],["notes","Notes"],["speak","Speaking"],["file","English File"],["inbox","Inbox"]];
+const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice","Practice","✎"],["vocabulary","Vocabulary","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Settings","⚙"]];
+const SECTION_INFO={
+  dashboard:{description:"Твой персональный учебный центр"},
+  learn:{description:"Уроки, материалы и заметки",views:[["course","English File"],["notes","My Notes"]]},
+  practice:{description:"Интерактивная практика B1–B2",views:[["grammar","Grammar"],["vocabulary","Vocabulary"],["mixed","Mixed Practice"],["error-review","Error Review"],["reading","Reading"],["use-of-english","Use of English"],["writing","Writing"],["listening","Listening"],["speaking","Speaking"],["inbox","Saved Errors & Inbox"]]},
+  vocabulary:{description:"Словарь и интервальное повторение",views:[["flashcards","Flashcards"],["my-vocabulary","My Vocabulary"],["srs","Spaced Repetition"]]},
+  progress:{description:"Динамика обучения и зоны роста",views:[["overview","Overview"],["skills","Skills"],["grammar-analytics","Grammar Analytics"],["vocabulary-analytics","Vocabulary Analytics"],["mistakes","Mistakes History"]]},
+  coach:{description:"Персональная помощь с английским"},
+  settings:{description:"Профиль, аккаунт и оформление"}
+};
+const DEFAULT_VIEWS={learn:"course",practice:"grammar",vocabulary:"flashcards",progress:"overview"};
+const LEGACY_ROUTES=Object.assign(Object.create(null),{today:["dashboard",null],review:["vocabulary","srs"],cards:["vocabulary","flashcards"],notes:["learn","notes"],speak:["practice","speaking"],file:["learn","course"],inbox:["practice","inbox"]});
 const SW=[["because",["since","as","given that","due to (+noun)"],"Since it was late, we left."],["I think",["In my opinion","As far as I’m concerned","I’d say","It seems to me that"],"In my opinion, it’s too risky."],["but",["however","although","even though","whereas","yet"],"Although it was cheap, I didn’t buy it."],["very",["extremely","incredibly","really (+adj)","pretty"],"The film was incredibly boring."],["good",["great","excellent","impressive","worthwhile","decent"],"It was a really worthwhile trip."],["bad",["awful","terrible","disappointing","poor"],"The service was disappointing."],["a lot of",["plenty of","loads of","a great deal of","numerous (+plural)"],"There’s plenty of time."],["and then",["after that","afterwards","eventually","the next thing I knew"],"Eventually, we found a taxi."],["I don’t know",["I’m not sure","I have no idea","It’s hard to say","I haven’t made up my mind"],"It’s hard to say, to be honest."],["interesting",["fascinating","thought-provoking","engaging","intriguing"],"It was a fascinating story."]];
 const LINK=["On the one hand… on the other hand","As a result","For instance","To be honest","What I mean is","That said","In addition","Mind you","As far as I can tell","The main reason is that","Having said that","Come to think of it"];
 const TOP=["A time you changed your mind","Your ideal weekend","Technology: help or harm?","A difficult decision","Living in a city vs. a village","A skill you’d like to learn","A memorable trip","Social media and teenagers"];
@@ -90,11 +170,19 @@ const UN=[["Unit 1 · Present tenses, questions",["Stative verbs (know, want, be
 ["Unit 8 · Passive",["Passive: be + V3 in all tenses; by only when the doer matters","have something done; it is said that…"],["be supposed to","be known as","be made of / from","get fired","take place","be in charge of","be responsible for","go on","carry on","come up with"]],
 ["Unit 9 · Reported speech",["Backshift: am → was, will → would; say vs. tell + object","Reported questions: no inversion"],["point out","admit","promise","warn","suggest + -ing","insist on","deny","refuse","complain about","apologize for"]],
 ["Unit 10 · Relative clauses, wish",["who/which/that; defining vs. non-defining (commas)","I wish + Past simple (present), + Past perfect (regret)"],["whose","whereabouts","in which","the reason why","regret","bear in mind","make a difference","take into account","on the whole","all in all"]]];
-let S={cards:[],errors:[],notes:[],theme:"bento",tab:"today"},ref=null,tmr,ses=null,SAMPLE=null,DICT=null;
-const $=s=>document.querySelector(s),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
+let S={cards:[],errors:[],notes:[],practice:{},theme:"bento",tab:"dashboard"},ref=null,tmr,ses=null,SAMPLE=null,DICT=null,activeUser=null;
+const $=s=>document.querySelector(s),themePanel=document.getElementById("theme"),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
 try{const l=localStorage.getItem("eng");if(l)S={...S,...JSON.parse(l)}}catch(e){}
 function isValidTab(tab){return typeof tab==="string"&&TABS.some(([key])=>key===tab)}
-function normalizeTab(){if(!isValidTab(S.tab))S.tab="today";return S.tab}
+function normalizeTab(){
+  const legacy=typeof S.tab==="string"?LEGACY_ROUTES[S.tab]:null;
+  if(legacy){S.tab=legacy[0];if(legacy[1])S.subview=legacy[1]}
+  if(!isValidTab(S.tab))S.tab="dashboard";
+  const views=SECTION_INFO[S.tab].views||[];
+  if(views.length&&!views.some(([key])=>key===S.subview))S.subview=DEFAULT_VIEWS[S.tab];
+  if(!views.length)S.subview="";
+  return S.tab
+}
 normalizeTab();
 let cloudSyncTimer = null;
 let cloudSyncReady = false;
@@ -102,6 +190,29 @@ let cloudSnapshotReady = false;
 let cloudSyncRunning = false;
 let cloudSyncPending = false;
 let cloudSyncError = false;
+let offlineMode = false;
+
+function isNetworkFailure(error) {
+  if (navigator.onLine === false) return true;
+  return /network|failed to fetch|fetch failed|load failed|timeout|timed out|internet|connection/i.test(
+    String(error && error.message || error || "")
+  );
+}
+
+function showOfflineNotice() {
+  const status=document.getElementById("connection-status");
+  if(!status)return;
+  status.hidden=false;
+  status.textContent="Нет соединения с Supabase. Практика доступна офлайн; изменения сохраняются на этом устройстве и синхронизируются после подключения.";
+}
+
+window.addEventListener("offline",()=>{
+  offlineMode=true;
+  cloudSyncReady=false;
+  cloudSnapshotReady=false;
+  cloudSyncError=true;
+  showOfflineNotice();
+});
 
 const SRS_DAY_MS = 86400000;
 const SRS_RATINGS = ["again", "hard", "good", "easy"];
@@ -226,6 +337,7 @@ function migrateAppSrsState() {
   if (!Array.isArray(S.errors)) S.errors = [];
   S.cards = S.cards.map(migrateCardSrs);
   S.srs = normalizeSrsState(S.srs);
+  S.practice = PracticeEngine.normalizeState(S.practice);
   S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
 }
 
@@ -235,10 +347,13 @@ function syncSettingsPayload() {
   return {
     theme: S.theme,
     tab: S.tab,
+    subview: S.subview,
+    lastActivity: S.lastActivity,
     cur: S.cur,
     seeded: S.seeded,
     ui: S.ui,
     srs: S.srs,
+    practice: S.practice,
     pendingDeletes: S.pendingDeletes
   };
 }
@@ -353,6 +468,12 @@ if (cloudSyncRunning) {
   } catch (error) {
     console.error("Cloud sync error:", error);
     cloudSyncError = true;
+    if(isNetworkFailure(error)){
+      offlineMode=true;
+      cloudSyncReady=false;
+      cloudSnapshotReady=false;
+      showOfflineNotice();
+    }
   }
   cloudSyncRunning = false;
 
@@ -361,7 +482,7 @@ if (cloudSyncPending) {
   clearTimeout(cloudSyncTimer);
   cloudSyncTimer = setTimeout(syncToCloud, 300);
 }
-  if (S.tab === "cards") renderCardsContent();
+  if (S.tab === "vocabulary"&&S.subview!=="srs") renderCardsContent();
 const reviewSyncMessage=$("#review-sync-error");
 if(reviewSyncMessage)reviewSyncMessage.hidden=!cloudSyncError;
   }
@@ -465,15 +586,71 @@ function reviewCardMarkup(card,actionName,flipped,progress){
   return`<div class="row"><span class="m">${esc(progress.label)}</span><span class="pill">${esc(cardStatus(card))}</span></div><div class="bar" role="progressbar" aria-label="Прогресс повторения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percent}"><i style="width:${progress.percent}%"></i></div><button class="flashcard-face review-card" ${action}="flip" aria-label="Открыть ответ"><small>${flipped?"Ответ · выбери оценку":"Вопрос · попробуй вспомнить"}</small>${esc(flipped?(card.b||"Без ответа"):(card.f||"Без вопроса"))}</button>${flipped?`<div class="review-ratings">${SRS_RATINGS.map((rating,index)=>`<button class="${index===0?"s":index===2?"p":""}" ${action}="rate" data-rating="${rating}">${rating==="again"?"Again":rating==="hard"?"Hard":rating==="good"?"Good":"Easy"}<small>${rating==="again"?"Не помню":rating==="hard"?"Сложно":rating==="good"?"Нормально":"Легко"}</small></button>`).join("")}</div>`:""}
   <div class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0} · Ошибок: ${Number(card.lapses)||0}</div>`;
 }
-function nav(){$("#nav").innerHTML=TABS.map(([k,n])=>`<button class="${S.tab===k?"on":""}" data-k="${k}">${n}</button>`).join("")}
-function show(){normalizeTab();const views=Object.assign(Object.create(null),{today:vToday,review:vReview,cards:vCards,notes:vNotes,speak:vSpeak,file:vFile,inbox:vInbox});nav();views[S.tab]();theme()}
+function nav(){
+  $("#nav").innerHTML=TABS.map(([key,label,icon])=>`<button class="${S.tab===key?"on":""}" data-k="${key}" ${S.tab===key?'aria-current="page"':""}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></button>`).join("");
+}
+function renderSectionHeader(){
+  const section=TABS.find(([key])=>key===S.tab),info=SECTION_INFO[S.tab];
+  $("#section-title").textContent=section[1];
+  $("#section-description").textContent=info.description;
+  $("#section-nav").innerHTML=(info.views||[]).map(([key,label])=>`<button class="${S.subview===key?"on":""}" data-subview="${key}" aria-pressed="${S.subview===key}">${label}</button>`).join("");
+}
+function navigateSection(section,subview){
+  if(!isValidTab(section))return;
+  S.tab=section;
+  const views=SECTION_INFO[section].views||[];
+  S.subview=views.some(([key])=>key===subview)?subview:(DEFAULT_VIEWS[section]||"");
+  if(["learn","practice","vocabulary","coach"].includes(section))S.lastActivity={tab:section,subview:S.subview,updatedAt:Date.now()};
+  reviewUi.flipped=false;
+  document.body.classList.remove("menu-open");
+  $("#menu-toggle").setAttribute("aria-expanded","false");
+  save();
+  show();
+}
+function sectionButton(section,subview,label,kind=""){
+  return`<button class="${kind}" data-section="${section}" data-subview="${subview||""}">${label}</button>`;
+}
+function show(){
+  normalizeTab();
+  if(S.tab!=="settings"){$("#theme-parking").append(themePanel);themePanel.hidden=true}
+  nav();
+  renderSectionHeader();
+  const views=Object.assign(Object.create(null),{dashboard:vDashboard,learn:vLearn,practice:vPractice,vocabulary:vVocabulary,progress:vProgress,coach:vCoach,settings:vSettings});
+  views[S.tab]();
+  theme();
+}
+function handleSectionNavigation(event){
+  const button=event.target.closest("[data-section],[data-subview]");
+  if(!button)return;
+  if(button.dataset.section){navigateSection(button.dataset.section,button.dataset.subview);return}
+  if(button.closest("#section-nav"))navigateSection(S.tab,button.dataset.subview);
+}
+document.addEventListener("click",handleSectionNavigation);
 let rv=null;
-function vToday(){
-  const counts=reviewCounts(),stats=reviewStats(),learned=S.cards.filter(card=>Number(card.ivl)>=21).length,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5);
-  $("#v").innerHTML=`<div class="review-stats"><div class="c"><div class="m">Всего карточек</div><div class="big">${S.cards.length}</div></div><div class="c"><div class="m">Изучено (21+ дн.)</div><div class="big">${learned}</div></div><div class="c"><div class="m">К повторению</div><div class="big">${counts.due}</div></div><div class="c"><div class="m">Повторено сегодня</div><div class="big">${stats.today}</div></div><div class="c"><div class="m">Успешные ответы</div><div class="big">${stats.successRate}%</div></div><div class="c"><div class="m">Серия дней</div><div class="big">${stats.streak}</div></div></div>
-  <div class="c"><h2>Daily Review</h2><p>К повторению: <b>${counts.due}</b> · Новых сегодня: <b>${counts.newCards}</b></p><button class="p" id="open-review">Открыть очередь повторения</button></div>
-  <div class="c"><h2>Частые ошибки</h2>${top.length?top.map(e=>`<div>${esc(e.w)} → <b>${esc(e.r)}</b> <span class="pill">×${e.n}</span></div>`).join(""):'<div class="m">Пока пусто. Добавь ошибки через Inbox.</div>'}</div>`;
-  $("#open-review").onclick=()=>{S.tab="review";save();show()}
+function vDashboard(){
+  const counts=reviewCounts(),stats=reviewStats(),learned=S.cards.filter(card=>Number(card.ivl)>=21).length,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,3),practiceMistakes=PracticeEngine.getMistakes(S.practice).length;
+  const hour=new Date().getHours(),greeting=hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
+  const name=activeUser&&activeUser.email?activeUser.email.split("@")[0]:"";
+  const progress=S.cards.length?Math.round(learned/S.cards.length*100):0;
+  const last=S.lastActivity&&["learn","practice","vocabulary","coach"].includes(S.lastActivity.tab)?S.lastActivity:{tab:"practice",subview:"grammar"};
+  const lastSection=TABS.find(([key])=>key===last.tab);
+  const lastView=(SECTION_INFO[last.tab].views||[]).find(([key])=>key===last.subview);
+  const lastLabel=lastSection?lastSection[1]+(lastView?" · "+lastView[1]:""):"Grammar";
+  $("#v").innerHTML=`<section class="c hero"><div class="pill">YOUR B2 LEARNING SPACE</div><h2>${greeting}${name?", "+esc(name):""}!</h2><p class="m">Небольшие регулярные занятия помогут увереннее пользоваться английским. Вот твой план на сегодня.</p><div class="row">${sectionButton(last.tab,last.subview,"Продолжить: "+esc(lastLabel),"p")} ${sectionButton("practice","mixed","Начать Mixed Practice")}</div></section>
+  <div class="dashboard-grid">
+    <section class="c"><h2>План на сегодня</h2><div class="dashboard-list">
+      <div class="dashboard-item"><span><b>Повторить карточки</b><br><span class="m">${counts.due} просрочено · ${counts.newCards} новых в дневном лимите</span></span>${sectionButton("vocabulary","srs","Открыть")}</div>
+      <div class="dashboard-item"><span><b>Пройти урок</b><br><span class="m">Продолжи English File или повтори теорию</span></span>${sectionButton("learn","course","Учиться")}</div>
+      <div class="dashboard-item"><span><b>Потренировать навык</b><br><span class="m">Выбери короткое упражнение по английскому</span></span>${sectionButton("practice","grammar","Практика")}</div>
+    </div></section>
+    <section class="c"><h2>Твоя динамика</h2><div class="metric-row">
+      <div class="metric"><div class="m">Карточек</div><div class="big">${S.cards.length}</div></div>
+      <div class="metric"><div class="m">К повторению</div><div class="big">${counts.due}</div></div>
+      <div class="metric"><div class="m">Успех</div><div class="big">${stats.successRate}%</div></div>
+    </div><p class="m">Изучено карточек: ${learned} из ${S.cards.length} · серия: ${stats.streak} дн.</p><div class="bar" role="progressbar" aria-label="Прогресс словаря" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><i style="width:${progress}%"></i></div><div class="row">${sectionButton("progress","overview","Подробный прогресс")}</div></section>
+    <section class="c"><h2>Рекомендации</h2>${top.length?top.map(error=>`<div class="dashboard-item"><span><b>${esc(error.w)}</b><br><span class="m">Повторялось ${Number(error.n)||1} раз · ${esc(error.r)}</span></span></div>`).join(""):'<p class="m">Пока нет сохранённых ошибок. Ошибочные ответы из практики появятся в Error Review.</p>'}<div class="row">${top.length?sectionButton("practice","inbox","Старые ошибки"):""}${practiceMistakes?sectionButton("practice","error-review","Повторить ошибки ("+practiceMistakes+")"):sectionButton("practice","grammar","Начать практику")}</div></section>
+    <section class="c"><h2>Быстрый старт</h2><div class="dashboard-actions">${sectionButton("practice","reading","Reading")}${sectionButton("practice","writing","Writing")}${sectionButton("practice","listening","Listening")}${sectionButton("coach","","AI Coach")}</div></section>
+  </div>`;
 }
 function vReview(){
   const session=ensureReviewSession(),entries=reviewSessionEntries(session),total=session.dueIds.length+session.newIds.length,done=session.completedIds.length;
@@ -570,13 +747,116 @@ $("#op").onclick=()=>$("#sw").hidden=false;$("#nx").onclick=()=>{sw++;vSpeak()};
 $("#chk").onclick=()=>{const t=$("#sp").value.trim();if(!t)return;$("#so").hidden=false;ask(`Тема: ${tp}. Связки: ${ls.join("; ")}. Мой ответ:\n${t}\nИсправь все ошибки, покажи естественный вариант B2 и скажи, какие связки я использовала.`,$("#so"))};
 $("#mic").onclick=async()=>{try{DICT=DICT||await claude.use("dictation");if(!DICT){$("#so").hidden=false;$("#so").textContent="Диктовка недоступна на этом устройстве, пиши текстом или стилусом.";return}DICT.onFinal(({text})=>{$("#sp").value+=(" "+text)});await DICT.start()}catch(e){}};
 et()}
-function et(){const b=$("#et");if(!S.errors.length){b.innerHTML='<div class="m">Банк пуст. Добавь ошибки через Inbox.</div>';return}const e=S.errors[Math.floor(Math.random()*S.errors.length)];b.innerHTML=`<div>Исправь: <b>${esc(e.w)}</b></div><div class="row"><button id="rv">Ответ</button><button id="nq">Другая</button></div><div id="ra" class="out" hidden>${esc(e.r)}\n${esc(e.u)}</div>`;$("#rv").onclick=()=>$("#ra").hidden=false;$("#nq").onclick=et}
+function et(){const b=$("#et");if(!S.errors.length){b.innerHTML='<div class="m">Банк пуст. Добавь ошибки через Inbox.</div>';return}const e=S.errors[Math.floor(Math.random()*S.errors.length)];b.innerHTML=`<form id="legacy-error-form"><label for="legacy-error-answer">Исправь: <b>${esc(e.w)}</b></label><textarea id="legacy-error-answer" rows="2" required></textarea><div class="row"><button class="p" type="submit">Проверить</button><button id="nq" type="button">Другая ошибка</button></div></form><div id="legacy-error-feedback" class="out" role="status" hidden></div>`;$("#legacy-error-form").onsubmit=event=>{event.preventDefault();const answer=$("#legacy-error-answer").value.trim();if(!answer)return;const correct=PracticeEngine.gradeAnswer({answer:e.r},answer),feedback=$("#legacy-error-feedback");feedback.hidden=false;feedback.textContent=(correct?"Верно. ":"Не совсем. Правильный ответ: ")+e.r+(e.u?"\n"+e.u:"")};$("#nq").onclick=et}
 function vFile(){$("#v").innerHTML=`<div class="c"><h2>Oxford English File Intermediate Plus</h2><div class="m">Ориентир по темам B1+, названия модулей сверь с оглавлением своего учебника. Кнопка «ИИ» дополнит выжимку по твоему модулю.</div></div>`+UN.map((u,i)=>`<div class="c"><details><summary>${esc(u[0])}</summary><div style="margin-top:8px"><b>Освежить перед уроком</b><ul>${u[1].map(r=>`<li>${esc(r)}</li>`).join("")}</ul><b>Топ-10 для Speaking</b><div>${u[2].map(w=>`<span class="pill">${esc(w)}</span>`).join("")}</div><div class="row"><button data-u="${i}" class="p">В карточки</button><button data-a="${i}">ИИ: дополнить</button></div><div class="out" id="uo${i}" hidden></div></div></details></div>`).join("");
 $("#v").onclick=async e=>{const d=e.target.dataset;if(d.u!=null){let added=0,existing=0;UN[d.u][2].forEach(w=>{if(addCard(w,"Придумай предложение: "+UN[d.u][0]))added++;else existing++});e.target.textContent=existing?`Добавлено ${added}, уже было ${existing}`:"✓ Добавлено"}if(d.a!=null){const o=$("#uo"+d.a);o.hidden=false;ask(`Учебник Oxford English File Intermediate Plus, ${UN[d.a][0]}. Дай 3 исключения по грамматике и 10 разговорных конструкций B2 для speaking.`,o)}}}
 function vInbox(){$("#v").innerHTML=`<div class="c"><h2>Inbox</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
 $("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){if(addCard(p[0],p.slice(1).join("\n")))c++;else duplicateCards++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}${duplicateCards?`, повторов пропущено ${duplicateCards}`:""}.`;$("#ib").value=""}}
-$("#nav").onclick=e=>{const k=e.target.dataset.k;if(isValidTab(k)){if(S.tab!==k)reviewUi.flipped=false;S.tab=k;save();show()}};
-$("#gear").onclick=()=>$("#theme").hidden=!$("#theme").hidden;
+function vLearn(){if(S.subview==="notes")vNotes();else vFile()}
+function vPractice(){
+  if(["grammar","vocabulary","mixed","error-review"].includes(S.subview)){
+    const category=S.subview==="grammar"?"grammar":S.subview==="vocabulary"?"vocabulary":"all";
+    PracticeEngine.mount($("#v"),{
+      state:S.practice,
+      category,
+      mode:S.subview==="error-review"?"errors":"practice",
+      onSave(state){S.practice=PracticeEngine.normalizeState(state);save()}
+    });
+    return
+  }
+  if(S.subview==="inbox"){vErrorReview();return}
+  if(S.subview==="grammar"){vGrammarPractice();return}
+  if(S.subview==="use-of-english"){vUseOfEnglish();return}
+  if(S.subview==="vocabulary"){cardsUi.mode="study";vCards();return}
+  if(S.subview==="speaking"){vSpeak();return}
+  if(S.subview==="error-review"){vErrorReview();return}
+  if(S.subview==="reading"){vReading();return}
+  if(S.subview==="writing"){vWriting();return}
+  if(S.subview==="listening"){vListening();return}
+  vMixedPractice();
+}
+function vVocabulary(){cardsUi.mode=S.subview==="my-vocabulary"?"list":"study";if(S.subview==="srs")vReview();else vCards()}
+function vGrammarPractice(){
+  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Grammar</div><h2>Choose the correct tense</h2><p>She ___ English for five years, so she feels confident at work.</p><div class="choice-list"><button data-grammar-answer="A">A. studies</button><button data-grammar-answer="B">B. has been studying</button><button data-grammar-answer="C">C. is study</button></div><p id="grammar-feedback" class="m" role="status"></p><div class="row">${sectionButton("learn","course","Review the course theory")}${sectionButton("practice","mixed","Continue Mixed Practice")}</div></div>`;
+  $("#v").onclick=event=>{const button=event.target.closest("[data-grammar-answer]");if(!button)return;const correct=button.dataset.grammarAnswer==="B";$("#grammar-feedback").textContent=correct?"Correct. The present perfect continuous describes an activity continuing over a period up to now.":"Not quite. Look for an action that started in the past and continues now.";button.classList.add(correct?"correct":"incorrect")};
+}
+function vUseOfEnglish(){
+  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Use of English</div><h2>Complete the sentence</h2><p>Despite ___ heavily, the event went ahead.</p><div class="choice-list"><button data-use-answer="A">A. it rained</button><button data-use-answer="B">B. raining</button><button data-use-answer="C">C. it was rain</button></div><p id="use-feedback" class="m" role="status"></p><div class="row">${sectionButton("learn","course","Open English File lessons")}${sectionButton("practice","grammar","Grammar practice")}</div></div>`;
+  $("#v").onclick=event=>{const button=event.target.closest("[data-use-answer]");if(!button)return;const correct=button.dataset.useAnswer==="B";$("#use-feedback").textContent=correct?"Correct. Despite is followed by a noun or gerund.":"Not quite. Despite is a preposition, so use a noun or -ing form after it.";button.classList.add(correct?"correct":"incorrect")};
+}
+function vReading(){
+  const choices=[["A","It gives residents more space to meet and study."],["B","It replaces every book with an online course."],["C","It is only open to university students."]];
+  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Reading comprehension</div><h2>A library for the whole neighbourhood</h2><p class="practice-passage">When the old post office closed, residents worried that the building would remain empty. Instead, the council turned it into a public library with study rooms, a small café and free evening classes. The library is busiest after work, when people come to read, use the computers or meet their neighbours. Although it cannot solve every problem in the area, it has become a welcoming place where people can learn at their own pace.</p><h3>Why has the new library become useful to local residents?</h3><div class="choice-list">${choices.map(([key,text])=>`<button data-reading-answer="${key}"><b>${key}.</b> ${text}</button>`).join("")}</div><p id="reading-feedback" class="m" role="status"></p><div class="row">${sectionButton("practice","writing","Continue with Writing")}</div></div>`;
+  $("#v").onclick=event=>{const button=event.target.closest("[data-reading-answer]");if(!button)return;const correct=button.dataset.readingAnswer==="A";$("#reading-feedback").textContent=correct?"Correct. The library offers shared space, study facilities and community classes.":"Not quite. Look for the sentence describing what residents come to do.";button.classList.add(correct?"correct":"incorrect")};
+}
+function vWriting(){
+  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Writing</div><h2>Make your point clearly</h2><p>Write a short paragraph (80–120 words): <b>Should public libraries offer more online services?</b> Give your opinion, one reason and an example.</p><label for="writing-draft">Your draft</label><textarea id="writing-draft" rows="8" placeholder="In my opinion, ..."></textarea><div class="row"><button class="p" id="writing-feedback">Ask AI Coach for feedback</button>${sectionButton("coach","","Open AI Coach")}</div><div id="writing-result" class="out" hidden></div></div>`;
+  $("#writing-feedback").onclick=()=>{const text=$("#writing-draft").value.trim(),result=$("#writing-result");if(!text){result.hidden=false;result.textContent="Напиши черновик, прежде чем просить обратную связь.";return}result.hidden=false;ask(`Проверь мой текст B2: сначала краткая обратная связь по структуре и грамматике, затем предложи исправленную версию. Не меняй мою основную мысль.\n\n${text}`,result)};
+}
+function vListening(){
+  const passage="Many people think that learning a language requires long study sessions. In practice, short daily routines can be more effective. Listening to a short podcast, reviewing a few phrases, and using new words in conversation all help build a lasting habit.";
+  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Listening</div><h2>Listen for the main idea</h2><p>Нажми Play и выбери, что лучше всего описывает аудио. Если синтез речи недоступен, открой transcript.</p><div class="row"><button class="p" id="play-listening">▶ Play audio</button><button id="show-transcript">Show transcript</button></div><p id="listening-status" class="m" role="status"></p><div id="listening-transcript" class="out" hidden>${esc(passage)}</div><h3>What does the speaker recommend?</h3><div class="choice-list"><button data-listening-answer="A">A. Studying for several hours once a week.</button><button data-listening-answer="B">B. Building a short, regular learning routine.</button><button data-listening-answer="C">C. Avoiding conversations until you are fluent.</button></div><p id="listening-feedback" class="m" role="status"></p></div>`;
+  $("#play-listening").onclick=()=>{if(!("speechSynthesis" in window)){ $("#listening-status").textContent="Синтез речи не поддерживается. Используй transcript.";return}window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(passage);utterance.lang="en-GB";window.speechSynthesis.speak(utterance);$("#listening-status").textContent="Audio is playing."};
+  $("#show-transcript").onclick=()=>{$("#listening-transcript").hidden=!$("#listening-transcript").hidden};
+  $("#v").onclick=event=>{const button=event.target.closest("[data-listening-answer]");if(!button)return;const correct=button.dataset.listeningAnswer==="B";$("#listening-feedback").textContent=correct?"Correct. The speaker recommends short, regular practice.":"Try again: listen for the contrast between long sessions and short daily routines.";button.classList.add(correct?"correct":"incorrect")};
+}
+function vMixedPractice(){
+  $("#v").innerHTML=`<div class="c"><div class="m">B2 · 10 minute session</div><h2>Mixed Practice</h2><p>Combine a quick grammar check with vocabulary review and a speaking prompt.</p><h3>If I ___ more time, I would read in English every day.</h3><div class="choice-list"><button data-mixed-question="conditional" data-mixed-choice="A">A. have</button><button data-mixed-question="conditional" data-mixed-choice="B">B. had</button><button data-mixed-question="conditional" data-mixed-choice="C">C. will have</button></div><h3>I look forward ___ your ideas.</h3><div class="choice-list"><button data-mixed-question="gerund" data-mixed-choice="A">A. to hearing</button><button data-mixed-question="gerund" data-mixed-choice="B">B. hear</button><button data-mixed-question="gerund" data-mixed-choice="C">C. to hear</button></div><p id="mixed-feedback" class="m" role="status"></p><div class="dashboard-actions">${sectionButton("vocabulary","srs","Review due vocabulary")}${sectionButton("practice","speaking","Try a speaking prompt")}${sectionButton("practice","reading","Reading")}${sectionButton("practice","writing","Writing")}</div></div>`;
+  $("#v").onclick=event=>{const button=event.target.closest("[data-mixed-question]");if(!button)return;const correct=button.dataset.mixedChoice===(button.dataset.mixedQuestion==="conditional"?"B":"A");button.parentElement.querySelectorAll("button").forEach(option=>option.classList.remove("correct","incorrect"));button.classList.add(correct?"correct":"incorrect");$("#mixed-feedback").textContent=correct?(button.dataset.mixedQuestion==="conditional"?"Correct: second conditional uses if + past simple.":"Correct: look forward to + -ing."):"Not quite. Review the second conditional and verb patterns after prepositions."};
+}
+function vErrorReview(){
+  vInbox();
+  $("#v").insertAdjacentHTML("afterbegin",`<div class="c"><div class="m">Saved mistakes</div><h2>Recall a correction</h2><p class="m">Сначала напиши исправление; ответ и объяснение появятся после проверки.</p><div id="et"></div><div class="row">${sectionButton("practice","error-review","Practice Engine errors")}</div></div>`);
+  et();
+}
+function progressOverview(){
+  const stats=reviewStats(),counts=reviewCounts(),mature=S.cards.filter(card=>Number(card.ivl)>=21).length,success=stats.total?Math.round(stats.correct/stats.total*100):0,practice=PracticeEngine.getAnalytics(S.practice);
+  $("#v").innerHTML=`<div class="metric-row"><div class="metric"><div class="m">Review events</div><div class="big">${stats.total}</div></div><div class="metric"><div class="m">Success rate</div><div class="big">${success}%</div></div><div class="metric"><div class="m">Due now</div><div class="big">${counts.due}</div></div><div class="metric"><div class="m">Mature vocabulary</div><div class="big">${mature}</div></div><div class="metric"><div class="m">Practice tasks</div><div class="big">${practice.total}</div></div></div><div class="c"><h2>Vocabulary progress</h2><p class="m">${mature} of ${S.cards.length} cards have an interval of at least 21 days.</p><div class="bar" role="progressbar" aria-label="Mature vocabulary" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${S.cards.length?Math.round(mature/S.cards.length*100):0}"><i style="width:${S.cards.length?Math.round(mature/S.cards.length*100):0}%"></i></div></div><div class="c"><h2>Practice results</h2><p>${practice.total} answers · ${practice.accuracy}% correct · current level ${esc(practice.currentLevel)}</p><div class="row">${sectionButton("practice","grammar","Start Grammar Practice")}${sectionButton("practice","mixed","Mixed Practice")}</div></div><div class="c"><h2>Keep your momentum</h2><p>You've reviewed ${stats.today} card${stats.today===1?"":"s"} today and have a ${stats.streak}-day activity streak.</p><div class="row">${sectionButton("vocabulary","srs","Review vocabulary")}${sectionButton("progress","skills","Explore skills")}</div></div>`;
+}
+function progressSkills(){
+  const counts=reviewCounts(),stats=reviewStats(),errors=S.errors.reduce((total,error)=>total+(Number(error.n)||1),0),practice=PracticeEngine.getAnalytics(S.practice),grammar=practice.topics.filter(topic=>topic.category==="grammar"),words=practice.topics.filter(topic=>topic.category==="vocabulary"),grammarCount=grammar.reduce((sum,topic)=>sum+topic.total,0),wordCount=words.reduce((sum,topic)=>sum+topic.total,0),grammarCorrect=grammar.reduce((sum,topic)=>sum+topic.correct,0),wordCorrect=words.reduce((sum,topic)=>sum+topic.correct,0);
+  const grammarScore=grammarCount?Math.round(grammarCorrect/grammarCount*100):null,wordScore=wordCount?Math.round(wordCorrect/wordCount*100):S.cards.length?Math.round(stats.successRate):null;
+  const vocabularyDetail=wordCount?`${wordCorrect} correct of ${wordCount} Practice answers · ${counts.due} flashcards due`:S.cards.length?`${stats.correct} successful SRS reviews of ${stats.total} · ${counts.due} due`:"No vocabulary history recorded";
+  const skills=[["Vocabulary",wordScore,vocabularyDetail],["Grammar",grammarScore,grammarCount?`${grammarCorrect} correct of ${grammarCount} practice answers · ${errors} legacy mistake${errors===1?"":"s"}`:"No grammar practice answers recorded"],["Reading",null,"Practice available in Reading · results are not yet tracked"],["Writing",null,"Practice available in Writing · results are not yet tracked"],["Listening",null,"Practice available in Listening · results are not yet tracked"]];
+  $("#v").innerHTML=`<div class="c"><h2>Skills at a glance</h2><p class="m">Grammar and vocabulary scores use recorded Practice Engine answers. Skills without tracked answers are shown as not measured.</p><div class="analytics-list">${skills.map(([label,value,detail])=>`<div><div class="analytics-line"><b>${label}</b><div class="bar"><i style="width:${value||0}%"></i></div><span>${value==null?"—":value+"%"}</span></div><div class="m">${detail}</div></div>`).join("")}</div><p class="m">Flashcard review history: ${stats.correct} successful of ${stats.total} events. Practice level: ${practice.currentLevel}.</p></div>`;
+}
+function progressGrammar(){
+  const groups=new Map();S.errors.forEach(error=>{const label=(error.t||"Unclassified mistakes").trim()||"Unclassified mistakes";groups.set(label,(groups.get(label)||0)+(Number(error.n)||1))});
+  const rows=[...groups.entries()].sort((a,b)=>b[1]-a[1]),practiceTopics=PracticeEngine.getAnalytics(S.practice).topics.filter(topic=>topic.category==="grammar"&&topic.total);
+  $("#v").innerHTML=`<div class="c"><h2>Grammar analytics</h2><p class="m">Группировка ошибок использует сохранённую тему; старые ошибки без темы остаются в Unclassified. Точность берётся из фактических ответов в Practice.</p>${practiceTopics.length?`<div class="analytics-list">${practiceTopics.map(topic=>`<div class="analytics-line"><span>${esc(topic.title)}</span><div class="bar"><i style="width:${topic.accuracy}%"></i></div><b>${topic.accuracy}% · ${topic.total}</b></div>`).join("")}</div>`:'<p class="m">Ответов в Practice по грамматике пока нет.</p>'}<h3>Saved mistake history</h3>${rows.length?`<div class="analytics-list">${rows.map(([label,count])=>`<div class="analytics-line"><span>${esc(label)}</span><div class="bar"><i style="width:${Math.min(100,count*10)}%"></i></div><b>${count}</b></div>`).join("")}</div>`:'<p class="m">Пока нет сохранённых ошибок.</p>'}<div class="row">${sectionButton("practice","error-review","Review mistakes")}${sectionButton("learn","course","Open course")}</div></div>`;
+}
+function progressVocabulary(){
+  const counts=reviewCounts(),stats=reviewStats(),mature=S.cards.filter(card=>Number(card.ivl)>=21).length,average=S.cards.length?Math.round(S.cards.reduce((sum,card)=>sum+(Number(card.ivl)||0),0)/S.cards.length):0,practice=PracticeEngine.getAnalytics(S.practice),topics=practice.topics.filter(topic=>topic.category==="vocabulary"&&topic.total);
+  $("#v").innerHTML=`<div class="metric-row"><div class="metric"><div class="m">Total words</div><div class="big">${S.cards.length}</div></div><div class="metric"><div class="m">New</div><div class="big">${S.cards.filter(card=>card.isNew).length}</div></div><div class="metric"><div class="m">Due</div><div class="big">${counts.due}</div></div><div class="metric"><div class="m">Mature</div><div class="big">${mature}</div></div><div class="metric"><div class="m">Practice tasks</div><div class="big">${topics.reduce((sum,topic)=>sum+topic.total,0)}</div></div></div><div class="c"><h2>Vocabulary practice topics</h2>${topics.length?`<div class="analytics-list">${topics.map(topic=>`<div class="analytics-line"><span>${esc(topic.title)}</span><div class="bar"><i style="width:${topic.accuracy}%"></i></div><b>${topic.accuracy}% · ${topic.total}</b></div>`).join("")}</div>`:'<p class="m">Ответов по темам словаря пока нет.</p>'}<p>${stats.today} flashcard reviews today · ${stats.successRate}% SRS success · average interval ${average} days.</p><div class="row">${sectionButton("practice","vocabulary","Practice vocabulary")}${sectionButton("vocabulary","my-vocabulary","Open vocabulary")}${sectionButton("vocabulary","srs","Start spaced repetition")}</div></div>`;
+}
+function progressMistakes(){
+  const practiceMistakes=PracticeEngine.getMistakeHistory(S.practice);
+  $("#v").innerHTML=`<div class="c"><h2>Mistakes history</h2><p class="m">Practice Engine сохраняет ошибочные ответы, коррекцию, объяснение, дату и повторные ошибки. История остаётся доступной после исправления.</p><h3>Practice Engine</h3>${practiceMistakes.length?practiceMistakes.map(error=>`<details><summary>${esc(error.topicTitle)} · ${esc(error.prompt)} <span class="pill">×${error.wrongAttempts}</span> <span class="pill">${error.resolved?"Resolved":"Review"}</span></summary><p><b>Your answer:</b> ${esc(error.userAnswer)}</p><p><b>Correct answer:</b> ${esc(error.correctAnswer)}</p><p>${esc(error.explanation)}</p><p class="m">Повторных ошибок: ${error.repeatErrors} · последняя ошибка: ${new Date(error.timestamp).toLocaleDateString()}</p></details>`).join(""):'<p class="m">В Practice пока нет ошибочных ответов.</p>'}<h3>Older mistakes</h3>${S.errors.length?S.errors.slice().sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)).map(error=>`<details><summary>${esc(error.w)} <span class="pill">×${Number(error.n)||1}</span></summary><div class="out">${esc(error.r)}${error.u?"\n"+esc(error.u):""}</div>${error.t?`<div class="m">Topic: ${esc(error.t)}</div>`:""}</details>`).join(""):'<p class="m">Старых записей об ошибках нет.</p>'}<div class="row">${sectionButton("practice","error-review","Practice unresolved errors")}${sectionButton("practice","inbox","Import old mistakes")}</div></div>`;
+}
+function vProgress(){
+  if(S.subview==="skills"){progressSkills();return}
+  if(S.subview==="grammar-analytics"){progressGrammar();return}
+  if(S.subview==="vocabulary-analytics"){progressVocabulary();return}
+  if(S.subview==="mistakes"){progressMistakes();return}
+  progressOverview();
+}
+function vCoach(){
+  $("#v").innerHTML=`<div class="c hero"><div class="m">AI COACH</div><h2>What would you like to work on?</h2><p class="m">Попроси объяснить правило, разобрать ошибку или дать обратную связь по тексту. AI-ответы доступны в поддерживаемой среде приложения.</p><label for="coach-mode">Focus</label><select id="coach-mode"><option value="grammar">Explain grammar clearly</option><option value="vocabulary">Help me use new vocabulary</option><option value="writing">Give feedback on my writing</option><option value="plan">Make a short B2 study plan</option></select><label for="coach-prompt">Your question or text</label><textarea id="coach-prompt" rows="7" placeholder="Например: объясни разницу между used to и be used to..."></textarea><div class="row"><button class="p" id="coach-ask">Ask AI Coach</button></div><div id="coach-answer" class="out" hidden></div></div>`;
+  $("#coach-ask").onclick=()=>{const prompt=$("#coach-prompt").value.trim(),answer=$("#coach-answer"),mode=$("#coach-mode").value;if(!prompt){answer.hidden=false;answer.textContent="Добавь вопрос или текст, чтобы начать.";return}answer.hidden=false;ask(`Ты персональный преподаватель английского уровня B2. Фокус: ${mode}. Дай конкретный и доброжелательный ответ на русском, примеры — на английском.\n\n${prompt}`,answer)};
+}
+function vSettings(){
+  const email=activeUser&&activeUser.email?esc(activeUser.email):"Local device data";
+  $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Account</h2><p class="m">Signed in as</p><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Sign out</button>':'<button class="p" id="show-sign-in">Sign in</button>'}<p id="account-status" class="m" role="status"></p></section><section class="c"><h2>Learning preferences</h2><p class="m">Дневной лимит новых слов настраивается в Spaced Repetition. Заметки, карточки и история хранятся в текущем профиле.</p><div class="row">${sectionButton("vocabulary","srs","Review settings")}${sectionButton("learn","notes","My Notes")}</div></section></div><section class="settings-theme-slot" id="settings-theme-slot"></section>`;
+  $("#settings-theme-slot").append(themePanel);themePanel.hidden=false;
+  const signOut=$("#sign-out");
+  if(signOut)signOut.onclick=async()=>{const status=$("#account-status");try{await window.supabaseStore.signOut();activeUser=null;cloudSyncReady=false;cloudSnapshotReady=false;$("#auth-overlay").style.display="flex";$("#auth-message").textContent="Вы вышли. Локальные данные сохранены на устройстве.";}catch(error){if(status)status.textContent="Не удалось выйти: "+(error.message||"ошибка")}};
+  const signIn=$("#show-sign-in");if(signIn)signIn.onclick=()=>{$("#auth-overlay").style.display="flex"};
+}
+$("#nav").onclick=e=>{const button=e.target.closest("[data-k]"),key=button&&button.dataset.k;if(isValidTab(key))navigateSection(key,DEFAULT_VIEWS[key]||"")};
+$("#gear").onclick=()=>navigateSection("settings","");
+$("#menu-toggle").onclick=()=>{const open=!document.body.classList.contains("menu-open");document.body.classList.toggle("menu-open",open);$("#menu-toggle").setAttribute("aria-expanded",String(open))};
+$("#drawer-shade").onclick=()=>{document.body.classList.remove("menu-open");$("#menu-toggle").setAttribute("aria-expanded","false")};
+window.addEventListener("resize",()=>{if(window.innerWidth>720){document.body.classList.remove("menu-open");$("#menu-toggle").setAttribute("aria-expanded","false")}});
 $("#theme").onclick=e=>{const t=e.target.dataset.t;if(t){S.theme=t;save();theme()}};
 $("#grad").onclick=()=>{try{localStorage.setItem("eng-wall","linear-gradient(150deg,#c9d3bd,#e6d9bd)")}catch(e){}S.theme="wall";save();theme()};
 $("#wp").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{localStorage.setItem("eng-wall","url("+r.result+")")}catch(x){$("#sync").textContent="Картинка слишком большая, выбери поменьше."}S.theme="wall";save();theme()};r.readAsDataURL(f)};
@@ -603,7 +883,7 @@ const lesBody=(L,n)=>`<div class="m">Grammar: ${esc(L[2])} · Vocab: ${esc(L[3])
 function vh(e){const d=e.target.dataset;if(d.i!=null){const it=ITEMS[d.i],added=addCard(it[0],it[1]+(it[2]?"\n⚠ "+it[2]:"")+(it[3]?"\n💬 "+it[3]:""));e.target.textContent=added?"✓":"Уже есть";e.target.disabled=true}if(d.cur){S.cur=d.cur;save();vFile()}if(d.bk){PRE=false;show()}}
 function vFile(){ITEMS=[];const cur=S.cur||"4A",L=LES.find(l=>l[0]===cur);let h=`<div class="c"><h2>▶ Сейчас: ${cur} · ${esc(L[1])}</h2>${lesBody(L,1)}</div><div class="c"><h2>Апгрейд базовых слов</h2>${UPG.map(u=>itemH([u[0]+" →",u[1],u[2],""])).join("")}<div class="m">💬 Разговорное: gonna, wanna, gotta, kinda, dunno, lemme — только в речи; gonna to ✗.</div></div>`;for(let n=1;n<=10;n++){h+=`<div class="c"><details ${String(n)===cur.replace(/\D/g,"")?"open":""}><summary>Unit ${n}</summary>${LES.filter(l=>parseInt(l[0])===n).map(l=>`<details><summary>${l[0]} · ${esc(l[1])}</summary>${lesBody(l)}</details>`).join("")}${PE[n]?`<div class="m">Practical English: ${PE[n]}</div>`:""}</details></div>`}$("#v").innerHTML=h;$("#v").onclick=vh}
 function vPre(){ITEMS=[];const L=LES.find(l=>l[0]===(S.cur||"4A")),er=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5),cn=[0,1,2,3,6,7,8,9].flatMap(i=>SEEDV[i][1].split("\n")).sort(()=>Math.random()-.5).slice(0,5);$("#v").innerHTML=`<div class="c"><button data-bk="1">← Назад</button><h2>Перед уроком · 15 мин</h2><div class="m">Шаг 1 · 5 мин</div><h2>${L[0]} · ${esc(L[1])}</h2>${lesBody(L,1)}</div><div class="c"><h2>Шаг 2 · 5 мин: мои ошибки</h2>${er.length?er.map(e=>`<div>${esc(e.w)} → <b>${esc(e.r)}</b> <span class="pill">×${e.n}</span></div>`).join(""):'<div class="m">Банк ошибок пуст: добавь через Inbox после урока.</div>'}</div><div class="c"><h2>Шаг 3 · 5 мин: связки B1+</h2>${cn.map(x=>{const[p,q]=x.split("|");return `<div><b>${esc(p)}</b> — ${esc(q)}</div>`}).join("")}<div class="m">Задача: использовать каждую минимум раз за урок.</div></div>`;$("#v").onclick=vh}
-const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.createElement("div");b.innerHTML='<button class="p" id="pre" style="width:100%;margin-bottom:10px">Перед уроком (15 мин)</button>';$("#v").prepend(b);$("#pre").onclick=()=>{PRE=true;show()}};
+const _dashboard=vDashboard;vDashboard=function(){if(PRE)return vPre();_dashboard();const b=document.createElement("div");b.innerHTML='<button class="p" id="pre" style="width:100%;margin-bottom:10px">Перед уроком (15 мин)</button>';$("#v").prepend(b);$("#pre").onclick=()=>{PRE=true;show()}};
 // SUPABASE AUTH UI
 (function () {
   const overlay = document.getElementById("auth-overlay");
@@ -648,9 +928,11 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
       const user = await store.getUser();
 
       if (!user) {
+        activeUser = null;
         showAuth();
         return;
       }
+      activeUser = user;
 
       const [cards, notes, errors, settings] = await Promise.all([
         store.getRecords("flashcards"),
@@ -686,17 +968,18 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
         ]);
       } else {
         const localCards=S.cards,localNotes=S.notes,localErrors=S.errors;
-        const localSrs=S.srs,localPending=S.pendingDeletes;
+        const localSrs=S.srs,localPending=S.pendingDeletes,localPractice=S.practice;
         S.pendingDeletes=mergePendingDeletes(localPending,settings&&settings.pendingDeletes);
         const withoutPending=(rows,table)=>rows.filter(row=>!S.pendingDeletes[table].includes(String(row.data.id)));
         S.cards=mergeRecords(localCards.filter(card=>!S.pendingDeletes.flashcards.includes(String(card.id))),withoutPending(cards,"flashcards"),"flashcards").map(migrateCardSrs);
         S.notes=mergeRecords(localNotes.filter(note=>!S.pendingDeletes.notes.includes(String(note.id))),withoutPending(notes,"notes"),"notes");
         S.errors=mergeRecords(localErrors.filter(item=>!S.pendingDeletes.errors.includes(String(item.id))),withoutPending(errors,"errors"),"errors");
         if(settings){
-          ["theme","tab","cur","seeded","ui"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
+          ["theme","tab","subview","lastActivity","cur","seeded","ui"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
         }
         normalizeTab();
         S.srs=mergeSrsState(localSrs,settings&&settings.srs);
+        S.practice=PracticeEngine.mergeStates(localPractice,settings&&settings.practice);
         migrateAppSrsState();
         save();
       }
@@ -707,12 +990,15 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
       cloudSnapshotReady = true;
       cloudSyncReady = true;
       hideAuth();
+      offlineMode = false;
+      $("#connection-status").hidden = true;
       show();
       save();
     } catch (error) {
       cloudSyncReady = false;
       cloudSnapshotReady = false;
       console.error("App boot error:", error);
+      if (enterOfflineMode(error)) return;
       showMessage("Ошибка загрузки данных: " + error.message, true);
       showAuth();
     }
@@ -727,14 +1013,33 @@ const _vt=vToday;vToday=function(){if(PRE)return vPre();_vt();const b=document.c
       if (user) {
         await bootApp();
       } else {
+        offlineMode = false;
+        $("#connection-status").hidden = true;
         showAuth();
       }
     } catch (error) {
       console.error("Auth initialization error:", error);
+      if (enterOfflineMode(error)) return;
       showMessage("Не удалось проверить вход: " + error.message, true);
       showAuth();
     }
   }
+
+  function enterOfflineMode(error) {
+    if (!isNetworkFailure(error)) return false;
+    offlineMode = true;
+    cloudSyncReady = false;
+    cloudSnapshotReady = false;
+    cloudSyncError = true;
+    showOfflineNotice();
+    hideAuth();
+    show();
+    return true;
+  }
+
+  window.addEventListener("online", () => {
+    if (offlineMode) initAuth();
+  });
 
   signUpButton.addEventListener("click", async () => {
     const email = emailInput.value.trim();

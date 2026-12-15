@@ -1,0 +1,596 @@
+(function () {
+  "use strict";
+
+  const LEVELS = ["B1", "B1+", "B2"];
+  const TYPE_LABELS = {
+    "multiple-choice": "Multiple Choice",
+    "gap-filling": "Gap Filling",
+    "word-formation": "Word Formation",
+    "error-correction": "Error Correction",
+    "sentence-transformation": "Sentence Transformations"
+  };
+  const ROOTS = new WeakSet();
+  let active = null;
+
+  function getTopics() {
+    const packs = Array.isArray(window.PRACTICE_PACKS) ? window.PRACTICE_PACKS : [];
+    return packs.flatMap(pack => Array.isArray(pack.topics) ? pack.topics.map(item => ({ ...item, packId: pack.id })) : []);
+  }
+
+  function getQuestions() {
+    const questions = new Set();
+    return getTopics().flatMap(item => {
+      if (!["grammar", "vocabulary"].includes(item.category) || !Array.isArray(item.questions)) {
+        throw new Error("Invalid Practice topic: " + item.id);
+      }
+      return item.questions.map(question => {
+        if (!question || typeof question.id !== "string" || questions.has(question.id) ||
+            !LEVELS.includes(question.level) || !Object.prototype.hasOwnProperty.call(TYPE_LABELS, question.type) ||
+            typeof question.prompt !== "string" || typeof question.answer !== "string" ||
+            typeof question.explanation !== "string" || typeof question.mistakeReason !== "string") {
+          throw new Error("Invalid or duplicate Practice question in topic: " + item.id);
+        }
+        if (question.type === "multiple-choice" &&
+            (!Array.isArray(question.options) || !question.options.includes(question.answer))) {
+          throw new Error("Multiple Choice answer is missing from options: " + question.id);
+        }
+        questions.add(question.id);
+        return {
+          ...question,
+          category: item.category,
+          topic: item.id,
+          topicTitle: item.title,
+          packId: item.packId
+        };
+      });
+    });
+  }
+
+  function registerPack(pack) {
+    if (!pack || typeof pack.id !== "string" || !pack.id.trim() ||
+        !Array.isArray(pack.topics) || !pack.topics.length) {
+      throw new Error("A Practice pack requires an ID and at least one topic.");
+    }
+    const packs = Array.isArray(window.PRACTICE_PACKS) ? window.PRACTICE_PACKS : [];
+    if (packs.some(existing => existing.id === pack.id)) throw new Error("Duplicate Practice pack ID: " + pack.id);
+    const existingTopics = new Set(getTopics().map(item => item.id));
+    for (const item of pack.topics) {
+      if (!item || typeof item.id !== "string" || existingTopics.has(item.id)) {
+        throw new Error("Duplicate or invalid Practice topic ID in pack: " + pack.id);
+      }
+      existingTopics.add(item.id);
+    }
+    window.PRACTICE_PACKS = packs.concat(pack);
+    try {
+      getQuestions();
+    } catch (error) {
+      window.PRACTICE_PACKS = packs;
+      throw error;
+    }
+    return true;
+  }
+
+  function normalizeState(value) {
+    const source = value && typeof value === "object" ? value : {};
+    const selection = source.selection && typeof source.selection === "object" ? source.selection : {};
+    const attempts = new Map();
+    if (Array.isArray(source.attempts)) {
+      source.attempts.forEach(attempt => {
+        if (!attempt || typeof attempt !== "object" || typeof attempt.id !== "string" ||
+            typeof attempt.questionId !== "string" || typeof attempt.timestamp !== "string" ||
+            typeof attempt.correct !== "boolean") return;
+        attempts.set(attempt.id, { ...attempt });
+      });
+    }
+    return {
+      version: 1,
+      updatedAt: Number.isFinite(Number(source.updatedAt)) ? Number(source.updatedAt) : 0,
+      selection: {
+        category: ["grammar", "vocabulary", "all"].includes(selection.category) ? selection.category : "grammar",
+        topic: typeof selection.topic === "string" ? selection.topic : "",
+        type: Object.prototype.hasOwnProperty.call(TYPE_LABELS, selection.type) ? selection.type : "all",
+        level: ["auto", ...LEVELS].includes(selection.level) ? selection.level : "auto"
+      },
+      attempts: [...attempts.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+    };
+  }
+
+  function mergeStates(localValue, remoteValue) {
+    const local = normalizeState(localValue);
+    const remote = normalizeState(remoteValue);
+    const attempts = new Map();
+    [...remote.attempts, ...local.attempts].forEach(attempt => attempts.set(attempt.id, attempt));
+    const latest = local.updatedAt >= remote.updatedAt ? local : remote;
+    return {
+      version: 1,
+      updatedAt: Math.max(local.updatedAt, remote.updatedAt),
+      selection: { ...latest.selection },
+      attempts: [...attempts.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+    };
+  }
+
+  function canonicalAnswer(value) {
+    return String(value == null ? "" : value)
+      .toLowerCase()
+      .replace(/[’‘]/g, "'")
+      .replace(/[“”]/g, '"')
+      .trim()
+      .replace(/^[\s"'`.,!?;:]+|[\s"'`.,!?;:]+$/g, "")
+      .replace(/\s+/g, " ");
+  }
+
+  function gradeAnswer(question, value) {
+    const response = canonicalAnswer(value);
+    if (!response) return false;
+    const accepted = [question.answer, ...(Array.isArray(question.answers) ? question.answers : [])];
+    return accepted.some(answer => canonicalAnswer(answer) === response);
+  }
+
+  function attemptId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+    return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+  }
+
+  function sortAttempts(attempts) {
+    return [...attempts].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  }
+
+  function getCurrentLevel(stateValue) {
+    const state = normalizeState(stateValue);
+    let levelIndex = 0;
+    for (let index = 0; index < LEVELS.length - 1; index += 1) {
+      const level = LEVELS[levelIndex];
+      const recent = sortAttempts(state.attempts.filter(attempt => attempt.level === level)).slice(-10);
+      const topicCount = new Set(recent.map(attempt => attempt.topic)).size;
+      const accuracy = recent.length
+        ? recent.filter(attempt => attempt.correct).length / recent.length
+        : 0;
+      if (recent.length < 8 || topicCount < 3) break;
+      if (accuracy < 0.5 && levelIndex > 0) {
+        levelIndex -= 1;
+        break;
+      }
+      if (accuracy < 0.8) break;
+      levelIndex += 1;
+    }
+    if (levelIndex === LEVELS.length - 1) {
+      const recent = sortAttempts(state.attempts.filter(attempt => attempt.level === LEVELS[levelIndex])).slice(-10);
+      const topicCount = new Set(recent.map(attempt => attempt.topic)).size;
+      const accuracy = recent.length
+        ? recent.filter(attempt => attempt.correct).length / recent.length
+        : 0;
+      if (recent.length >= 8 && topicCount >= 3 && accuracy < 0.5) levelIndex -= 1;
+    }
+    return LEVELS[levelIndex];
+  }
+
+  function getMistakeHistory(stateValue) {
+    const state = normalizeState(stateValue);
+    const grouped = new Map();
+    sortAttempts(state.attempts).forEach(attempt => {
+      const group = grouped.get(attempt.questionId) || { wrongAttempts: 0, latestAttempt: null, latestWrong: null };
+      if (!attempt.correct) group.wrongAttempts += 1;
+      group.latestAttempt = attempt;
+      if (!attempt.correct) group.latestWrong = attempt;
+      grouped.set(attempt.questionId, group);
+    });
+    return [...grouped.values()]
+      .filter(group => group.latestWrong)
+      .map(group => ({
+        ...group.latestWrong,
+        wrongAttempts: group.wrongAttempts,
+        repeatErrors: Math.max(0, group.wrongAttempts - 1),
+        resolved: Boolean(group.latestAttempt && group.latestAttempt.correct),
+        lastAttemptAt: group.latestAttempt && group.latestAttempt.timestamp
+      }))
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }
+
+  function getMistakes(stateValue) {
+    return getMistakeHistory(stateValue).filter(mistake => !mistake.resolved);
+  }
+
+  function getAnalytics(stateValue) {
+    const state = normalizeState(stateValue);
+    const topics = getTopics();
+    const byTopic = new Map();
+    state.attempts.forEach(attempt => {
+      const stats = byTopic.get(attempt.topic) || { total: 0, correct: 0, recent: [] };
+      stats.total += 1;
+      if (attempt.correct) stats.correct += 1;
+      stats.recent.push(attempt);
+      byTopic.set(attempt.topic, stats);
+    });
+    const topicStats = topics.map(item => {
+      const stats = byTopic.get(item.id) || { total: 0, correct: 0, recent: [] };
+      const recent = sortAttempts(stats.recent).slice(-10);
+      return {
+        id: item.id,
+        title: item.title,
+        category: item.category,
+        total: stats.total,
+        correct: stats.correct,
+        accuracy: stats.total ? Math.round(stats.correct / stats.total * 100) : null,
+        recentAccuracy: recent.length
+          ? Math.round(recent.filter(attempt => attempt.correct).length / recent.length * 100)
+          : null
+      };
+    });
+    const weakTopics = topicStats
+      .filter(item => item.total >= 3 && item.recentAccuracy < 70)
+      .sort((a, b) => a.recentAccuracy - b.recentAccuracy || b.total - a.total);
+    const nextTopics = weakTopics.length
+      ? weakTopics
+      : topicStats.filter(item => item.total === 0);
+    const lastSevenDays = new Map();
+    const cutoff = Date.now() - 6 * 86400000;
+    state.attempts.forEach(attempt => {
+      if (Date.parse(attempt.timestamp) < cutoff) return;
+      const day = attempt.timestamp.slice(0, 10);
+      if (!day) return;
+      const stats = lastSevenDays.get(day) || { total: 0, correct: 0 };
+      stats.total += 1;
+      if (attempt.correct) stats.correct += 1;
+      lastSevenDays.set(day, stats);
+    });
+    const daily = [...lastSevenDays.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-7);
+    const split = Math.ceil(daily.length / 2);
+    const average = days => {
+      const total = days.reduce((sum, [, value]) => sum + value.total, 0);
+      const correct = days.reduce((sum, [, value]) => sum + value.correct, 0);
+      return total ? Math.round(correct / total * 100) : null;
+    };
+    const earlier = average(daily.slice(0, split));
+    const later = average(daily.slice(split));
+    const trend = earlier == null || later == null
+      ? null
+      : later - earlier;
+    const total = state.attempts.length;
+    const correct = state.attempts.filter(attempt => attempt.correct).length;
+    return {
+      total,
+      correct,
+      accuracy: total ? Math.round(correct / total * 100) : 0,
+      currentLevel: getCurrentLevel(state),
+      topics: topicStats,
+      weakTopics,
+      nextTopics: nextTopics.slice(0, 3),
+      mistakes: getMistakes(state),
+      trend,
+      daily
+    };
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, character => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      "\"": "&quot;",
+      "'": "&#39;"
+    }[character]));
+  }
+
+  function getQuestionPool(state, activeView) {
+    const all = getQuestions();
+    const selection = state.selection;
+    const topic = selection.topic;
+    let pool = all.filter(question => {
+      if (activeView.category !== "all" && question.category !== activeView.category) return false;
+      if (topic && topic !== "all" && question.topic !== topic) return false;
+      if (selection.type !== "all" && question.type !== selection.type) return false;
+      return true;
+    });
+    if (activeView.mode === "errors") {
+      const openErrors = new Map(getMistakes(state).map(mistake => [mistake.questionId, mistake]));
+      pool = pool.filter(question => openErrors.has(question.id) &&
+        !activeView.deferred.has(question.id) &&
+        (selection.level === "auto" || question.level === selection.level));
+      pool.sort((a, b) => openErrors.get(b.id).timestamp.localeCompare(openErrors.get(a.id).timestamp));
+      return pool;
+    }
+    if (selection.level !== "auto") pool = pool.filter(question => question.level === selection.level);
+    const targetLevel = selection.level === "auto" ? getCurrentLevel(state) : selection.level;
+    const order = new Map(LEVELS.map((level, index) => [level, index]));
+    const attemptsByQuestion = new Map();
+    state.attempts.forEach(attempt => attemptsByQuestion.set(
+      attempt.questionId,
+      (attemptsByQuestion.get(attempt.questionId) || 0) + 1
+    ));
+    pool.sort((a, b) => {
+      if (selection.level === "auto") {
+        const distance = Math.abs(order.get(a.level) - order.get(targetLevel)) -
+          Math.abs(order.get(b.level) - order.get(targetLevel));
+        if (distance) return distance;
+      }
+      const countDifference = (attemptsByQuestion.get(a.id) || 0) - (attemptsByQuestion.get(b.id) || 0);
+      return countDifference || a.id.localeCompare(b.id);
+    });
+    return pool;
+  }
+
+  function updateSelection(state, field, value, activeView) {
+    const selection = state.selection;
+    if (field === "topic") {
+      selection.topic = value;
+    } else if (field === "type") {
+      selection.type = value;
+    } else if (field === "level") {
+      selection.level = value;
+    }
+    const topics = getTopics().filter(item => activeView.category === "all" || item.category === activeView.category);
+    if (!topics.some(item => item.id === selection.topic)) {
+      selection.topic = "all";
+    }
+    state.updatedAt = Date.now();
+    active.question = null;
+    active.feedback = null;
+    save();
+    render();
+  }
+
+  function storeAnswer(value) {
+    if (!active || !active.question || active.feedback) return;
+    const question = active.question;
+    const correct = gradeAnswer(question, value);
+    const response = String(value == null ? "" : value).trim();
+    if (!response) return;
+    const record = {
+      id: attemptId(),
+      questionId: question.id,
+      packId: question.packId,
+      category: question.category,
+      topic: question.topic,
+      topicTitle: question.topicTitle,
+      level: question.level,
+      type: question.type,
+      prompt: question.prompt,
+      userAnswer: response,
+      correctAnswer: question.displayAnswer || question.answer,
+      explanation: question.explanation,
+      mistakeReason: question.mistakeReason,
+      correct,
+      timestamp: new Date().toISOString(),
+      mode: active.mode
+    };
+    active.state.attempts.push(record);
+    active.state.updatedAt = Date.now();
+    if (active.mode === "errors") active.deferred.add(question.id);
+    active.feedback = { correct, record };
+    save();
+    render();
+  }
+
+  function renderFeedback(result) {
+    const record = result.record;
+    return `<section class="pe-feedback ${result.correct ? "pe-feedback-correct" : "pe-feedback-incorrect"}" role="status" aria-live="polite">
+      <h3>${result.correct ? "Correct!" : "Not quite"}</h3>
+      <p><b>Правильный ответ:</b> ${escapeHtml(record.correctAnswer)}</p>
+      <p><b>Объяснение:</b> ${escapeHtml(record.explanation)}</p>
+      <p><b>Типичная ошибка:</b> ${escapeHtml(record.mistakeReason)}</p>
+      <button class="p pe-next" type="button" data-pe-action="next">Следующее задание</button>
+    </section>`;
+  }
+
+  function questionBody(question) {
+    const prompt = `<p class="pe-prompt">${escapeHtml(question.prompt)}</p>`;
+    if (question.type === "multiple-choice") {
+      return `${prompt}<div class="pe-options" role="group" aria-label="Варианты ответа">${question.options.map(option =>
+        `<button type="button" data-pe-choice="${escapeHtml(option)}">${escapeHtml(option)}</button>`
+      ).join("")}</div>`;
+    }
+    const label = question.type === "word-formation"
+      ? `<p class="m">Образуйте слово от: <b>${escapeHtml(question.baseWord)}</b></p>`
+      : question.type === "sentence-transformation"
+        ? `<p class="m">Ключевое слово: <b>${escapeHtml(question.keyword)}</b></p>`
+        : "";
+    const isLong = question.type === "error-correction" || question.type === "sentence-transformation";
+    const control = isLong
+      ? `<textarea id="pe-answer" rows="3" required autocomplete="off" aria-label="Твой ответ" placeholder="Напиши полный вариант"></textarea>`
+      : `<input id="pe-answer" type="text" required autocomplete="off" aria-label="Твой ответ" placeholder="Введи ответ">`;
+    return `${prompt}${label}<form data-pe-form>${control}<button class="p pe-submit" type="submit">Проверить ответ</button></form>`;
+  }
+
+  function topicSelectOptions(category, selected) {
+    const topics = getTopics().filter(item => category === "all" || item.category === category);
+    const allowAll = category === "all";
+    return `${allowAll ? `<option value="all"${selected === "all" ? " selected" : ""}>Все темы</option>` : ""}
+      ${topics.map(item => `<option value="${escapeHtml(item.id)}"${selected === item.id ? " selected" : ""}>${escapeHtml(item.title)}</option>`).join("")}`;
+  }
+
+  function practiceStats(state, topicId) {
+    const attempts = state.attempts.filter(attempt => !topicId || topicId === "all" || attempt.topic === topicId);
+    const correct = attempts.filter(attempt => attempt.correct).length;
+    return {
+      total: attempts.length,
+      correct,
+      accuracy: attempts.length ? Math.round(correct / attempts.length * 100) : 0
+    };
+  }
+
+  function render() {
+    if (!active || !active.root) return;
+    const { state, root, category, mode } = active;
+    const selection = state.selection;
+    const analytics = getAnalytics(state);
+    const displayLevel = selection.level === "auto" ? analytics.currentLevel : selection.level;
+    const topicStats = practiceStats(state, selection.topic);
+    const topic = getTopics().find(item => item.id === selection.topic);
+    const title = mode === "errors" ? "Повторение ошибок" :
+      category === "grammar" ? "Grammar Practice" :
+        category === "vocabulary" ? "Vocabulary Practice" : "Mixed Practice";
+    const recommendations = analytics.nextTopics.length
+      ? analytics.nextTopics.map(item => `<button type="button" class="pe-recommendation" data-pe-topic="${escapeHtml(item.id)}" data-pe-category="${escapeHtml(item.category)}"><span>${escapeHtml(item.title)}</span><small>${item.total ? `Точность по последним заданиям: ${item.recentAccuracy}%` : "Новая тема для практики"}</small></button>`).join("")
+      : '<p class="m">По результатам практики пока не выделяется отдельная слабая тема.</p>';
+    const trendLabel = analytics.trend == null
+      ? "Для динамики нужны ответы в разные дни."
+      : `Изменение точности: ${analytics.trend > 0 ? "+" : ""}${analytics.trend} п.п.`;
+    const pool = active.question
+      ? [active.question]
+      : getQuestionPool(state, active);
+    const question = active.question || pool[0] || null;
+    active.question = question;
+    const allOpenMistakes = getMistakes(state);
+    const roundComplete = mode === "errors" && !question && allOpenMistakes.length > 0 &&
+      allOpenMistakes.every(item => active.deferred.has(item.questionId));
+    const questionMarkup = question
+      ? `<article class="pe-question c">
+          <div class="pe-question-meta"><span class="pill">${escapeHtml(question.level)}</span><span class="pill">${escapeHtml(TYPE_LABELS[question.type])}</span><span class="m">${escapeHtml(question.topicTitle)}</span></div>
+          <h3>Задание</h3>${questionBody(question)}
+          ${active.feedback ? renderFeedback(active.feedback) : ""}
+        </article>`
+      : mode === "errors" && roundComplete
+        ? `<section class="c pe-empty"><h3>Раунд повторения завершён</h3><p class="m">Неразобранные задания останутся в очереди и будут ждать следующей попытки.</p><button type="button" class="p" data-pe-action="new-round">Начать раунд заново</button></section>`
+        : `<section class="c pe-empty"><h3>${mode === "errors" ? "Ошибок для повторения пока нет" : "Нет заданий по выбранным фильтрам"}</h3><p class="m">${mode === "errors" ? "Ошибочные ответы из практики появятся здесь автоматически." : "Выбери другую тему, тип задания или уровень."}</p></section>`;
+    const errorButton = mode === "errors"
+      ? `<button type="button" data-pe-action="back">Вернуться к практике</button>`
+      : `<button type="button" data-pe-action="review">Повторить ошибки (${allOpenMistakes.length})</button>`;
+    root.innerHTML = `<div class="pe-shell">
+      <section class="c pe-intro">
+        <div class="pe-intro-copy"><div class="pill">B1 · B1+ · B2</div><h2>${title}</h2><p class="m">Ответь, чтобы увидеть правильный вариант и объяснение. Результаты сохраняются локально и синхронизируются при подключении.</p></div>
+        <div class="pe-level" aria-live="polite"><span class="m">Текущий уровень</span><strong>${escapeHtml(displayLevel)}</strong><small>${selection.level === "auto" ? "Адаптивный" : "Выбран вручную"}</small></div>
+      </section>
+      <section class="c pe-controls" aria-label="Настройки практики">
+        <label>Тема<select data-pe-setting="topic">${topicSelectOptions(category, selection.topic)}</select></label>
+        <label>Тип задания<select data-pe-setting="type"><option value="all"${selection.type === "all" ? " selected" : ""}>Все типы</option>${Object.entries(TYPE_LABELS).map(([key, label]) => `<option value="${key}"${selection.type === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label>Сложность<select data-pe-setting="level"><option value="auto"${selection.level === "auto" ? " selected" : ""}>Автоматически</option>${LEVELS.map(level => `<option value="${level}"${selection.level === level ? " selected" : ""}>${level}</option>`).join("")}</select></label>
+      </section>
+      <div class="pe-grid">
+        <div class="pe-main">
+          <section class="c pe-progress">
+            <div class="pe-progress-top"><div><b>${topic ? escapeHtml(topic.title) : "Все темы"}</b><span class="m">${topicStats.total} выполнено · ${topicStats.accuracy}% правильных</span></div><div class="pe-total"><b>${analytics.total}</b><span class="m">всего ответов</span></div></div>
+            <div class="bar" role="progressbar" aria-label="Точность выбранной темы" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${topicStats.accuracy}"><i style="width:${topicStats.accuracy}%"></i></div>
+          </section>
+          ${questionMarkup}
+          <div class="row pe-actions">${errorButton}</div>
+        </div>
+        <aside class="pe-side">
+          <section class="c"><h3>Следующие темы</h3><p class="m">${analytics.weakTopics.length ? "Рекомендации основаны на последних ответах; один ответ не меняет уровень." : "Начни с новой темы или продолжи занятия."}</p><div class="pe-recommendations">${recommendations}</div></section>
+          <section class="c"><h3>Результаты</h3><div class="pe-metrics"><div><b>${analytics.total}</b><span class="m">заданий</span></div><div><b>${analytics.accuracy}%</b><span class="m">точность</span></div><div><b>${allOpenMistakes.length}</b><span class="m">ошибок к повторению</span></div></div><p class="m">${trendLabel}</p><p class="m">Уровень меняется по серии из 8 ответов минимум в 3 темах: повышение — от 80% точности, снижение после устойчивого результата ниже 50%.</p></section>
+        </aside>
+      </div>
+    </div>`;
+  }
+
+  function save() {
+    active.state.updatedAt = Date.now();
+    active.onSave(active.state);
+  }
+
+  function handleChange(event) {
+    const control = event.target.closest("[data-pe-setting]");
+    if (!control) return;
+    updateSelection(active.state, control.dataset.peSetting, control.value, active);
+  }
+
+  function handleSubmit(event) {
+    if (!event.target.matches("[data-pe-form]")) return;
+    event.preventDefault();
+    const input = event.target.querySelector("#pe-answer");
+    if (input) storeAnswer(input.value);
+  }
+
+  function handleClick(event) {
+    const choice = event.target.closest("[data-pe-choice]");
+    if (choice) {
+      storeAnswer(choice.dataset.peChoice);
+      return;
+    }
+    const suggestion = event.target.closest("[data-pe-topic]");
+    if (suggestion) {
+      const target = suggestion.dataset.peCategory;
+      if (typeof window.navigateSection === "function") {
+        window.navigateSection("practice", target);
+      }
+      active.state.selection.category = target;
+      active.state.selection.topic = suggestion.dataset.peTopic;
+      active.state.selection.level = "auto";
+      save();
+      active.question = null;
+      active.feedback = null;
+      render();
+      return;
+    }
+    const button = event.target.closest("[data-pe-action]");
+    if (!button) return;
+    switch (button.dataset.peAction) {
+      case "next":
+        active.question = null;
+        active.feedback = null;
+        render();
+        break;
+      case "review":
+        if (typeof window.navigateSection === "function") window.navigateSection("practice", "error-review");
+        break;
+      case "back":
+        if (typeof window.navigateSection === "function") window.navigateSection("practice", "grammar");
+        break;
+      case "new-round":
+        active.deferred.clear();
+        active.question = null;
+        active.feedback = null;
+        render();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function mount(root, options) {
+    const state = normalizeState(options.state);
+    const category = options.category || "all";
+    const mode = options.mode || "practice";
+    if (!["grammar", "vocabulary", "all"].includes(category)) throw new Error("Unknown Practice category: " + category);
+    if (!["practice", "errors"].includes(mode)) throw new Error("Unknown Practice mode: " + mode);
+    const topics = getTopics().filter(item => category === "all" || item.category === category);
+    if (!topics.length) throw new Error("Practice content pack has no topics for " + category + ".");
+    const storedCategory = mode === "errors" ? "all" : category;
+    if (state.selection.category !== storedCategory) {
+      state.selection.category = storedCategory;
+      state.selection.topic = "";
+    }
+    const availableTypes = new Set(topics.flatMap(item => item.questions.map(question => question.type)));
+    if (state.selection.type !== "all" && !availableTypes.has(state.selection.type)) {
+      state.selection.type = "all";
+    }
+    if (!topics.some(item => item.id === state.selection.topic) && state.selection.topic !== "all") {
+      state.selection.topic = category === "all" ? "all" : topics[0].id;
+    }
+    if (mode === "errors") {
+      state.selection.topic = "all";
+      state.selection.type = "all";
+      state.selection.level = "auto";
+    }
+    active = {
+      root,
+      state,
+      category,
+      mode,
+      onSave: options.onSave,
+      question: null,
+      feedback: null,
+      deferred: new Set()
+    };
+    if (!ROOTS.has(root)) {
+      root.addEventListener("change", handleChange);
+      root.addEventListener("submit", handleSubmit);
+      root.addEventListener("click", handleClick);
+      ROOTS.add(root);
+    }
+    render();
+    options.onSave(state);
+  }
+
+  window.PracticeEngine = {
+    mount,
+    registerPack,
+    normalizeState,
+    mergeStates,
+    gradeAnswer,
+    getCurrentLevel,
+    getMistakes,
+    getMistakeHistory,
+    getAnalytics,
+    getQuestions
+  };
+})();
