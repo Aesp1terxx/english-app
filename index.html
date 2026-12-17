@@ -90,6 +90,9 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 .review-ratings button{min-height:56px;padding:8px 4px;white-space:normal}
 .review-ratings small{display:block;font-size:11px}
 .review-card{min-height:180px}
+.slang-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:8px 0}
+.slang-compare>div{padding:9px;border:1px solid var(--line);border-radius:14px}
+.slang-plaque{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 @media(max-width:980px) and (min-width:721px){#sidebar{width:220px}.app-main{margin-left:220px;padding:20px}.dashboard-grid{grid-template-columns:1fr}}
 @media(max-width:720px){#sidebar{width:min(300px,86vw);transform:translateX(-105%);transition:transform .2s ease;box-shadow:none}.menu-open #sidebar{transform:translateX(0);box-shadow:0 0 40px rgba(0,0,0,.2)}#drawer-shade{position:fixed;inset:0;z-index:19;background:rgba(20,22,18,.35)}.menu-open #drawer-shade{display:block}.app-main{margin:0;padding:12px 14px 28px}.app-topbar{margin-bottom:14px}.app-topbar h1{font-size:21px}.app-topbar p{font-size:12px}#menu-toggle{display:inline-block}.dashboard-grid{grid-template-columns:1fr}.dashboard-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{padding:18px}.hero h2{font-size:21px}.review-ratings{gap:5px}.review-ratings button{font-size:13px}.pe-grid{grid-template-columns:1fr}.pe-controls{grid-template-columns:1fr}.pe-intro{align-items:flex-start}.pe-prompt{font-size:17px}.pe-options button{min-height:56px}}
 @media(max-width:390px){.app-main{padding:10px}.app-topbar{gap:8px}.dashboard-actions{grid-template-columns:1fr}.analytics-line{grid-template-columns:minmax(75px,1fr) minmax(65px,1.2fr) auto;gap:6px;font-size:13px}}
@@ -143,12 +146,13 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <script src="supabase-store.js"></script>
 <script src="practice-content.js"></script>
 <script src="practice-engine.js"></script>
+<script src="slang-content.js"></script>
 
 <script>
 const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice","Practice","✎"],["vocabulary","Vocabulary","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Settings","⚙"]];
 const SECTION_INFO={
   dashboard:{description:"Твой персональный учебный центр"},
-  learn:{description:"Уроки, материалы и заметки",views:[["course","English File"],["notes","My Notes"]]},
+    learn:{description:"Уроки, материалы, заметки и разговорный английский",views:[["course","English File"],["notes","My Notes"],["slang","Learn Slang"]]},
   practice:{description:"Интерактивная практика B1–B2",views:[["grammar","Grammar"],["vocabulary","Vocabulary"],["mixed","Mixed Practice"],["error-review","Error Review"],["reading","Reading"],["use-of-english","Use of English"],["writing","Writing"],["listening","Listening"],["speaking","Speaking"],["inbox","Saved Errors & Inbox"]]},
   vocabulary:{description:"Словарь и интервальное повторение",views:[["flashcards","Flashcards"],["my-vocabulary","My Vocabulary"],["srs","Spaced Repetition"]]},
   progress:{description:"Динамика обучения и зоны роста",views:[["overview","Overview"],["skills","Skills"],["grammar-analytics","Grammar Analytics"],["vocabulary-analytics","Vocabulary Analytics"],["mistakes","Mistakes History"]]},
@@ -354,6 +358,7 @@ function syncSettingsPayload() {
     ui: S.ui,
     srs: S.srs,
     practice: S.practice,
+    slang: S.slang,
     pendingDeletes: S.pendingDeletes
   };
 }
@@ -752,11 +757,40 @@ function vFile(){$("#v").innerHTML=`<div class="c"><h2>Oxford English File Inter
 $("#v").onclick=async e=>{const d=e.target.dataset;if(d.u!=null){let added=0,existing=0;UN[d.u][2].forEach(w=>{if(addCard(w,"Придумай предложение: "+UN[d.u][0]))added++;else existing++});e.target.textContent=existing?`Добавлено ${added}, уже было ${existing}`:"✓ Добавлено"}if(d.a!=null){const o=$("#uo"+d.a);o.hidden=false;ask(`Учебник Oxford English File Intermediate Plus, ${UN[d.a][0]}. Дай 3 исключения по грамматике и 10 разговорных конструкций B2 для speaking.`,o)}}}
 function vInbox(){$("#v").innerHTML=`<div class="c"><h2>Inbox</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
 $("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){if(addCard(p[0],p.slice(1).join("\n")))c++;else duplicateCards++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}${duplicateCards?`, повторов пропущено ${duplicateCards}`:""}.`;$("#ib").value=""}}
-function vLearn(){if(S.subview==="notes")vNotes();else vFile()}
+function vLearn(){if(S.subview==="notes")vNotes();else if(S.subview==="slang")vSlang();else vFile()}
+function slangOn(){return !!(S.slang&&S.slang.enabled)}
+function setSlang(on){S.slang={enabled:!!on,updatedAt:Date.now()};save();show()}
+function slangBanner(){
+  if(!slangOn())return"";
+  return `<section class="c slang-plaque" role="note"><div><b>Slang Mode включён</b><div class="m">Разговорные варианты и пояснения, где они уместны</div></div><button data-section="learn" data-subview="slang">Learn Slang</button></section>`;
+}
+const SLANG_REG={"casual":"разговорно","informal":"неформально","very-informal":"очень неформально"};
+function slangEntryCard(e){
+  return `<article class="c"><div class="row"><b>${esc(e.phrase)}</b><span class="pill">${esc(SLANG_REG[e.register]||e.register)}</span>${e.region!=="all"?`<span class="pill">${e.region==="us"?"American":"British"}</span>`:""}</div>
+  <div class="slang-compare">
+    <div><div class="m">Нейтрально</div>${esc(e.neutral)}</div>
+    <div><div class="m">Разговорно</div>${esc(e.phrase)}</div>
+    <div><div class="m">Значение</div>${esc(e.meaning)}</div>
+  </div>
+  <div class="m">✓ Уместно: ${esc(e.useWhen)}</div>
+  <div class="m">✗ Лучше нейтрально: ${esc(e.avoidWhen)}</div>
+  <div class="out">${esc(e.example.slang)}\n${esc(e.example.neutral)}</div></article>`;
+}
+function vSlang(){
+  if(!slangOn()){
+    $("#v").innerHTML=`<section class="c"><h2>Learn Slang</h2><p class="m">Slang Mode выключен. Обычная учебная программа не меняется. Включи режим в Settings, чтобы видеть разговорные варианты и пояснения.</p><div class="row"><button class="p" data-section="settings" data-subview="">Открыть Settings</button></div></section>`;
+    return;
+  }
+  const cats=(window.SLANG_CONTENT&&window.SLANG_CONTENT.categories)||[];
+  if(!cats.length){$("#v").innerHTML='<section class="c"><p class="m" role="alert">Не удалось загрузить разговорный словарь. Проверь подключение slang-content.js.</p></section>';return}
+  $("#v").innerHTML=`<section class="c"><h2>Learn Slang</h2><p class="m">Сравни нейтральную фразу, разговорный вариант и ситуацию, где он уместен. Нейтральный английский всегда остаётся безопасным выбором.</p></section>`+
+    cats.map((c,i)=>`<section class="c"><details ${i===0?"open":""}><summary>${esc(c.title)}</summary><p class="m">${esc(c.description)}</p>${c.entries.map(slangEntryCard).join("")}</details></section>`).join("");
+}
 function vPractice(){
   if(["grammar","vocabulary","mixed","error-review"].includes(S.subview)){
     const category=S.subview==="grammar"?"grammar":S.subview==="vocabulary"?"vocabulary":"all";
-    PracticeEngine.mount($("#v"),{
+    $("#v").innerHTML=slangBanner()+'<div id="practice-root"></div>';
+    PracticeEngine.mount($("#practice-root"),{    
       state:S.practice,
       category,
       mode:S.subview==="error-review"?"errors":"practice",
@@ -846,11 +880,15 @@ function vCoach(){
 }
 function vSettings(){
   const email=activeUser&&activeUser.email?esc(activeUser.email):"Local device data";
-  $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Account</h2><p class="m">Signed in as</p><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Sign out</button>':'<button class="p" id="show-sign-in">Sign in</button>'}<p id="account-status" class="m" role="status"></p></section><section class="c"><h2>Learning preferences</h2><p class="m">Дневной лимит новых слов настраивается в Spaced Repetition. Заметки, карточки и история хранятся в текущем профиле.</p><div class="row">${sectionButton("vocabulary","srs","Review settings")}${sectionButton("learn","notes","My Notes")}</div></section></div><section class="settings-theme-slot" id="settings-theme-slot"></section>`;
+  const on=slangOn();
+  $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Account</h2><p class="m">Signed in as</p><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Sign out</button>':'<button class="p" id="show-sign-in">Sign in</button>'}<p id="account-status" class="m" role="status"></p></section>
+  <section class="c"><h2>Slang Mode</h2><p class="m">Выключен по умолчанию. Когда включён, в Practice появляется плашка Learn Slang, а раздел Learn получает разговорный словарь с пояснениями. Формальные задания не меняются.</p><p><b>Статус:</b> ${on?"включён":"выключен"}</p><button id="slang-toggle" class="${on?"s":"p"}" aria-pressed="${on}">${on?"Выключить Slang Mode":"Включить Slang Mode"}</button></section>
+  <section class="c"><h2>Learning preferences</h2><p class="m">Дневной лимит новых слов настраивается в Spaced Repetition. Заметки, карточки и история хранятся в текущем профиле.</p><div class="row">${sectionButton("vocabulary","srs","Review settings")}${sectionButton("learn","notes","My Notes")}</div></section></div><section class="settings-theme-slot" id="settings-theme-slot"></section>`;
   $("#settings-theme-slot").append(themePanel);themePanel.hidden=false;
   const signOut=$("#sign-out");
   if(signOut)signOut.onclick=async()=>{const status=$("#account-status");try{await window.supabaseStore.signOut();activeUser=null;cloudSyncReady=false;cloudSnapshotReady=false;$("#auth-overlay").style.display="flex";$("#auth-message").textContent="Вы вышли. Локальные данные сохранены на устройстве.";}catch(error){if(status)status.textContent="Не удалось выйти: "+(error.message||"ошибка")}};
   const signIn=$("#show-sign-in");if(signIn)signIn.onclick=()=>{$("#auth-overlay").style.display="flex"};
+  const slangBtn=$("#slang-toggle");if(slangBtn)slangBtn.onclick=()=>setSlang(!slangOn());
 }
 $("#nav").onclick=e=>{const button=e.target.closest("[data-k]"),key=button&&button.dataset.k;if(isValidTab(key))navigateSection(key,DEFAULT_VIEWS[key]||"")};
 $("#gear").onclick=()=>navigateSection("settings","");
@@ -975,7 +1013,7 @@ const _dashboard=vDashboard;vDashboard=function(){if(PRE)return vPre();_dashboar
         S.notes=mergeRecords(localNotes.filter(note=>!S.pendingDeletes.notes.includes(String(note.id))),withoutPending(notes,"notes"),"notes");
         S.errors=mergeRecords(localErrors.filter(item=>!S.pendingDeletes.errors.includes(String(item.id))),withoutPending(errors,"errors"),"errors");
         if(settings){
-          ["theme","tab","subview","lastActivity","cur","seeded","ui"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
+                    ["theme","tab","subview","lastActivity","cur","seeded","ui","slang"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
         }
         normalizeTab();
         S.srs=mergeSrsState(localSrs,settings&&settings.srs);
