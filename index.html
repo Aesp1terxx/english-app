@@ -147,6 +147,7 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <script src="practice-content.js"></script>
 <script src="practice-engine.js"></script>
 <script src="slang-content.js"></script>
+<script src="ai-adapter.js"></script>
 
 <script>
 const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice","Practice","✎"],["vocabulary","Vocabulary","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Settings","⚙"]];
@@ -786,58 +787,20 @@ function vSlang(){
   $("#v").innerHTML=`<section class="c"><h2>Learn Slang</h2><p class="m">Сравни нейтральную фразу, разговорный вариант и ситуацию, где он уместен. Нейтральный английский всегда остаётся безопасным выбором.</p></section>`+
     cats.map((c,i)=>`<section class="c"><details ${i===0?"open":""}><summary>${esc(c.title)}</summary><p class="m">${esc(c.description)}</p>${c.entries.map(slangEntryCard).join("")}</details></section>`).join("");
 }
+const PRACTICE_VIEW_CATEGORIES={grammar:"grammar",vocabulary:"vocabulary",mixed:"all","error-review":"all","use-of-english":"use-of-english",reading:"reading",writing:"writing",listening:"listening"};
 function vPractice(){
-  if(["grammar","vocabulary","mixed","error-review"].includes(S.subview)){
-    const category=S.subview==="grammar"?"grammar":S.subview==="vocabulary"?"vocabulary":"all";
-    $("#v").innerHTML=slangBanner()+'<div id="practice-root"></div>';
-    PracticeEngine.mount($("#practice-root"),{    
-      state:S.practice,
-      category,
-      mode:S.subview==="error-review"?"errors":"practice",
-      onSave(state){S.practice=PracticeEngine.normalizeState(state);save()}
-    });
-    return
-  }
   if(S.subview==="inbox"){vErrorReview();return}
-  if(S.subview==="grammar"){vGrammarPractice();return}
-  if(S.subview==="use-of-english"){vUseOfEnglish();return}
-  if(S.subview==="vocabulary"){cardsUi.mode="study";vCards();return}
   if(S.subview==="speaking"){vSpeak();return}
-  if(S.subview==="error-review"){vErrorReview();return}
-  if(S.subview==="reading"){vReading();return}
-  if(S.subview==="writing"){vWriting();return}
-  if(S.subview==="listening"){vListening();return}
-  vMixedPractice();
+  $("#v").innerHTML=slangBanner()+'<div id="practice-root"></div>';
+  PracticeEngine.mount($("#practice-root"),{
+    state:S.practice,
+    category:PRACTICE_VIEW_CATEGORIES[S.subview]||"grammar",
+    mode:S.subview==="error-review"?"errors":"practice",
+    onSave(state){S.practice=PracticeEngine.normalizeState(state);save()}
+  });
 }
 function vVocabulary(){cardsUi.mode=S.subview==="my-vocabulary"?"list":"study";if(S.subview==="srs")vReview();else vCards()}
-function vGrammarPractice(){
-  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Grammar</div><h2>Choose the correct tense</h2><p>She ___ English for five years, so she feels confident at work.</p><div class="choice-list"><button data-grammar-answer="A">A. studies</button><button data-grammar-answer="B">B. has been studying</button><button data-grammar-answer="C">C. is study</button></div><p id="grammar-feedback" class="m" role="status"></p><div class="row">${sectionButton("learn","course","Review the course theory")}${sectionButton("practice","mixed","Continue Mixed Practice")}</div></div>`;
-  $("#v").onclick=event=>{const button=event.target.closest("[data-grammar-answer]");if(!button)return;const correct=button.dataset.grammarAnswer==="B";$("#grammar-feedback").textContent=correct?"Correct. The present perfect continuous describes an activity continuing over a period up to now.":"Not quite. Look for an action that started in the past and continues now.";button.classList.add(correct?"correct":"incorrect")};
-}
-function vUseOfEnglish(){
-  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Use of English</div><h2>Complete the sentence</h2><p>Despite ___ heavily, the event went ahead.</p><div class="choice-list"><button data-use-answer="A">A. it rained</button><button data-use-answer="B">B. raining</button><button data-use-answer="C">C. it was rain</button></div><p id="use-feedback" class="m" role="status"></p><div class="row">${sectionButton("learn","course","Open English File lessons")}${sectionButton("practice","grammar","Grammar practice")}</div></div>`;
-  $("#v").onclick=event=>{const button=event.target.closest("[data-use-answer]");if(!button)return;const correct=button.dataset.useAnswer==="B";$("#use-feedback").textContent=correct?"Correct. Despite is followed by a noun or gerund.":"Not quite. Despite is a preposition, so use a noun or -ing form after it.";button.classList.add(correct?"correct":"incorrect")};
-}
-function vReading(){
-  const choices=[["A","It gives residents more space to meet and study."],["B","It replaces every book with an online course."],["C","It is only open to university students."]];
-  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Reading comprehension</div><h2>A library for the whole neighbourhood</h2><p class="practice-passage">When the old post office closed, residents worried that the building would remain empty. Instead, the council turned it into a public library with study rooms, a small café and free evening classes. The library is busiest after work, when people come to read, use the computers or meet their neighbours. Although it cannot solve every problem in the area, it has become a welcoming place where people can learn at their own pace.</p><h3>Why has the new library become useful to local residents?</h3><div class="choice-list">${choices.map(([key,text])=>`<button data-reading-answer="${key}"><b>${key}.</b> ${text}</button>`).join("")}</div><p id="reading-feedback" class="m" role="status"></p><div class="row">${sectionButton("practice","writing","Continue with Writing")}</div></div>`;
-  $("#v").onclick=event=>{const button=event.target.closest("[data-reading-answer]");if(!button)return;const correct=button.dataset.readingAnswer==="A";$("#reading-feedback").textContent=correct?"Correct. The library offers shared space, study facilities and community classes.":"Not quite. Look for the sentence describing what residents come to do.";button.classList.add(correct?"correct":"incorrect")};
-}
-function vWriting(){
-  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Writing</div><h2>Make your point clearly</h2><p>Write a short paragraph (80–120 words): <b>Should public libraries offer more online services?</b> Give your opinion, one reason and an example.</p><label for="writing-draft">Your draft</label><textarea id="writing-draft" rows="8" placeholder="In my opinion, ..."></textarea><div class="row"><button class="p" id="writing-feedback">Ask AI Coach for feedback</button>${sectionButton("coach","","Open AI Coach")}</div><div id="writing-result" class="out" hidden></div></div>`;
-  $("#writing-feedback").onclick=()=>{const text=$("#writing-draft").value.trim(),result=$("#writing-result");if(!text){result.hidden=false;result.textContent="Напиши черновик, прежде чем просить обратную связь.";return}result.hidden=false;ask(`Проверь мой текст B2: сначала краткая обратная связь по структуре и грамматике, затем предложи исправленную версию. Не меняй мою основную мысль.\n\n${text}`,result)};
-}
-function vListening(){
-  const passage="Many people think that learning a language requires long study sessions. In practice, short daily routines can be more effective. Listening to a short podcast, reviewing a few phrases, and using new words in conversation all help build a lasting habit.";
-  $("#v").innerHTML=`<div class="c"><div class="m">B2 · Listening</div><h2>Listen for the main idea</h2><p>Нажми Play и выбери, что лучше всего описывает аудио. Если синтез речи недоступен, открой transcript.</p><div class="row"><button class="p" id="play-listening">▶ Play audio</button><button id="show-transcript">Show transcript</button></div><p id="listening-status" class="m" role="status"></p><div id="listening-transcript" class="out" hidden>${esc(passage)}</div><h3>What does the speaker recommend?</h3><div class="choice-list"><button data-listening-answer="A">A. Studying for several hours once a week.</button><button data-listening-answer="B">B. Building a short, regular learning routine.</button><button data-listening-answer="C">C. Avoiding conversations until you are fluent.</button></div><p id="listening-feedback" class="m" role="status"></p></div>`;
-  $("#play-listening").onclick=()=>{if(!("speechSynthesis" in window)){ $("#listening-status").textContent="Синтез речи не поддерживается. Используй transcript.";return}window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(passage);utterance.lang="en-GB";window.speechSynthesis.speak(utterance);$("#listening-status").textContent="Audio is playing."};
-  $("#show-transcript").onclick=()=>{$("#listening-transcript").hidden=!$("#listening-transcript").hidden};
-  $("#v").onclick=event=>{const button=event.target.closest("[data-listening-answer]");if(!button)return;const correct=button.dataset.listeningAnswer==="B";$("#listening-feedback").textContent=correct?"Correct. The speaker recommends short, regular practice.":"Try again: listen for the contrast between long sessions and short daily routines.";button.classList.add(correct?"correct":"incorrect")};
-}
-function vMixedPractice(){
-  $("#v").innerHTML=`<div class="c"><div class="m">B2 · 10 minute session</div><h2>Mixed Practice</h2><p>Combine a quick grammar check with vocabulary review and a speaking prompt.</p><h3>If I ___ more time, I would read in English every day.</h3><div class="choice-list"><button data-mixed-question="conditional" data-mixed-choice="A">A. have</button><button data-mixed-question="conditional" data-mixed-choice="B">B. had</button><button data-mixed-question="conditional" data-mixed-choice="C">C. will have</button></div><h3>I look forward ___ your ideas.</h3><div class="choice-list"><button data-mixed-question="gerund" data-mixed-choice="A">A. to hearing</button><button data-mixed-question="gerund" data-mixed-choice="B">B. hear</button><button data-mixed-question="gerund" data-mixed-choice="C">C. to hear</button></div><p id="mixed-feedback" class="m" role="status"></p><div class="dashboard-actions">${sectionButton("vocabulary","srs","Review due vocabulary")}${sectionButton("practice","speaking","Try a speaking prompt")}${sectionButton("practice","reading","Reading")}${sectionButton("practice","writing","Writing")}</div></div>`;
-  $("#v").onclick=event=>{const button=event.target.closest("[data-mixed-question]");if(!button)return;const correct=button.dataset.mixedChoice===(button.dataset.mixedQuestion==="conditional"?"B":"A");button.parentElement.querySelectorAll("button").forEach(option=>option.classList.remove("correct","incorrect"));button.classList.add(correct?"correct":"incorrect");$("#mixed-feedback").textContent=correct?(button.dataset.mixedQuestion==="conditional"?"Correct: second conditional uses if + past simple.":"Correct: look forward to + -ing."):"Not quite. Review the second conditional and verb patterns after prepositions."};
-}
+
 function vErrorReview(){
   vInbox();
   $("#v").insertAdjacentHTML("afterbegin",`<div class="c"><div class="m">Saved mistakes</div><h2>Recall a correction</h2><p class="m">Сначала напиши исправление; ответ и объяснение появятся после проверки.</p><div id="et"></div><div class="row">${sectionButton("practice","error-review","Practice Engine errors")}</div></div>`);
@@ -848,11 +811,19 @@ function progressOverview(){
   $("#v").innerHTML=`<div class="metric-row"><div class="metric"><div class="m">Review events</div><div class="big">${stats.total}</div></div><div class="metric"><div class="m">Success rate</div><div class="big">${success}%</div></div><div class="metric"><div class="m">Due now</div><div class="big">${counts.due}</div></div><div class="metric"><div class="m">Mature vocabulary</div><div class="big">${mature}</div></div><div class="metric"><div class="m">Practice tasks</div><div class="big">${practice.total}</div></div></div><div class="c"><h2>Vocabulary progress</h2><p class="m">${mature} of ${S.cards.length} cards have an interval of at least 21 days.</p><div class="bar" role="progressbar" aria-label="Mature vocabulary" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${S.cards.length?Math.round(mature/S.cards.length*100):0}"><i style="width:${S.cards.length?Math.round(mature/S.cards.length*100):0}%"></i></div></div><div class="c"><h2>Practice results</h2><p>${practice.total} answers · ${practice.accuracy}% correct · current level ${esc(practice.currentLevel)}</p><div class="row">${sectionButton("practice","grammar","Start Grammar Practice")}${sectionButton("practice","mixed","Mixed Practice")}</div></div><div class="c"><h2>Keep your momentum</h2><p>You've reviewed ${stats.today} card${stats.today===1?"":"s"} today and have a ${stats.streak}-day activity streak.</p><div class="row">${sectionButton("vocabulary","srs","Review vocabulary")}${sectionButton("progress","skills","Explore skills")}</div></div>`;
 }
 function progressSkills(){
-  const counts=reviewCounts(),stats=reviewStats(),errors=S.errors.reduce((total,error)=>total+(Number(error.n)||1),0),practice=PracticeEngine.getAnalytics(S.practice),grammar=practice.topics.filter(topic=>topic.category==="grammar"),words=practice.topics.filter(topic=>topic.category==="vocabulary"),grammarCount=grammar.reduce((sum,topic)=>sum+topic.total,0),wordCount=words.reduce((sum,topic)=>sum+topic.total,0),grammarCorrect=grammar.reduce((sum,topic)=>sum+topic.correct,0),wordCorrect=words.reduce((sum,topic)=>sum+topic.correct,0);
-  const grammarScore=grammarCount?Math.round(grammarCorrect/grammarCount*100):null,wordScore=wordCount?Math.round(wordCorrect/wordCount*100):S.cards.length?Math.round(stats.successRate):null;
-  const vocabularyDetail=wordCount?`${wordCorrect} correct of ${wordCount} Practice answers · ${counts.due} flashcards due`:S.cards.length?`${stats.correct} successful SRS reviews of ${stats.total} · ${counts.due} due`:"No vocabulary history recorded";
-  const skills=[["Vocabulary",wordScore,vocabularyDetail],["Grammar",grammarScore,grammarCount?`${grammarCorrect} correct of ${grammarCount} practice answers · ${errors} legacy mistake${errors===1?"":"s"}`:"No grammar practice answers recorded"],["Reading",null,"Practice available in Reading · results are not yet tracked"],["Writing",null,"Practice available in Writing · results are not yet tracked"],["Listening",null,"Practice available in Listening · results are not yet tracked"]];
-  $("#v").innerHTML=`<div class="c"><h2>Skills at a glance</h2><p class="m">Grammar and vocabulary scores use recorded Practice Engine answers. Skills without tracked answers are shown as not measured.</p><div class="analytics-list">${skills.map(([label,value,detail])=>`<div><div class="analytics-line"><b>${label}</b><div class="bar"><i style="width:${value||0}%"></i></div><span>${value==null?"—":value+"%"}</span></div><div class="m">${detail}</div></div>`).join("")}</div><p class="m">Flashcard review history: ${stats.correct} successful of ${stats.total} events. Practice level: ${practice.currentLevel}.</p></div>`;
+  const counts=reviewCounts(),stats=reviewStats(),errors=S.errors.reduce((total,error)=>total+(Number(error.n)||1),0),practice=PracticeEngine.getAnalytics(S.practice);
+  const score=category=>{const topics=practice.topics.filter(topic=>topic.category===category),total=topics.reduce((sum,topic)=>sum+topic.total,0),correct=topics.reduce((sum,topic)=>sum+topic.correct,0);return{total,value:total?Math.round(correct/total*100):null}};
+  const vocab=score("vocabulary"),grammar=score("grammar"),vocabValue=vocab.value!=null?vocab.value:(S.cards.length?Math.round(stats.successRate):null);
+  const practiceDetail=(category,label)=>{const s=score(category);return s.total?`${s.total} answers in Practice`:`No ${label} practice answers recorded`};
+  const skills=[
+    ["Vocabulary",vocabValue,vocab.total?`${vocab.total} Practice answers · ${counts.due} flashcards due`:S.cards.length?`${stats.correct} successful SRS reviews of ${stats.total} · ${counts.due} due`:"No vocabulary history recorded"],
+    ["Grammar",grammar.value,grammar.total?`${grammar.total} practice answers · ${errors} legacy mistake${errors===1?"":"s"}`:"No grammar practice answers recorded"],
+    ["Use of English",score("use-of-english").value,practiceDetail("use-of-english","Use of English")],
+    ["Reading",score("reading").value,practiceDetail("reading","Reading")],
+    ["Writing",score("writing").value,practiceDetail("writing","Writing")],
+    ["Listening",score("listening").value,practiceDetail("listening","Listening")]
+  ];
+  $("#v").innerHTML=`<div class="c"><h2>Skills at a glance</h2><p class="m">Scores use recorded Practice answers. Writing is self-assessed against a checklist.</p><div class="analytics-list">${skills.map(([label,value,detail])=>`<div><div class="analytics-line"><b>${label}</b><div class="bar"><i style="width:${value||0}%"></i></div><span>${value==null?"—":value+"%"}</span></div><div class="m">${detail}</div></div>`).join("")}</div><p class="m">Flashcard review history: ${stats.correct} successful of ${stats.total} events. Practice level: ${practice.currentLevel}.</p></div>`;
 }
 function progressGrammar(){
   const groups=new Map();S.errors.forEach(error=>{const label=(error.t||"Unclassified mistakes").trim()||"Unclassified mistakes";groups.set(label,(groups.get(label)||0)+(Number(error.n)||1))});
