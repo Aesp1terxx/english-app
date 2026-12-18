@@ -382,42 +382,156 @@
     }[character]));
   }
 
-  function getQuestionPool(state, activeView) {
+    const ERROR_STEPS_DAYS = [1, 3, 7, 21];
+  const DAY_MS = 86400000;
+  const SKILL_CATEGORIES = {
+    grammar: ["grammar"],
+    vocabulary: ["vocabulary"],
+    reading: ["reading", "use-of-english"]
+  };
+
+  // Интервальное повторение ошибок. Расписание выводится из истории попыток,
+  // поэтому не требует новых полей и синхронизируется вместе с practice.
+  // Неверный ответ → открыто, интервал 1 день. Каждый верный ответ переводит
+  // ошибку на следующий интервал (1 → 3 → 7 → 21 дней). После 21 дня ошибка закрыта.
+  function buildErrorSchedule(stateValue, now = Date.now()) {
+    const state = normalizeState(stateValue);
+    const items = new Map();
+    sortAttempts(state.attempts).forEach(attempt => {
+      const at = Date.parse(attempt.timestamp) || 0;
+      const item = items.get(attempt.questionId) || {
+        questionId: attempt.questionId,
+        topic: attempt.topic,
+        topicTitle: attempt.topicTitle,
+        category: attempt.category,
+        type: attempt.type,
+        prompt: attempt.prompt,
+        open: false,
+        stage: 0,
+        due: 0,
+        wrongCount: 0,
+        repeatCount: 0
+      };
+      if (!attempt.correct) {
+        if (item.open) item.repeatCount += 1;
+        item.wrongCount += 1;
+        item.open = true;
+        item.stage = 0;
+        item.due = at + ERROR_STEPS_DAYS[0] * DAY_MS;
+      } else if (item.open) {
+        item.stage += 1;
+        if (item.stage >= ERROR_STEPS_DAYS.length) {
+          item.open = false;
+          item.stage = ERROR_STEPS_DAYS.length;
+          item.due = 0;
+        } else {
+          item.due = at + ERROR_STEPS_DAYS[item.stage] * DAY_MS;
+        }
+      }
+      items.set(attempt.questionId, item);
+    });
+    return [...items.values()]
+      .filter(item => item.open)
+      .map(item => ({ ...item, overdue: item.due <= now }))
+      .sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.due - b.due);
+  }
+
+  // Повторяющиеся проблемы: темы и задания, где ошибок было 2 и более.
+  function getRecurringProblems(stateValue) {
+    const state = normalizeState(stateValue);
+    const topics = new Map();
+    const questions = new Map();
+    state.attempts.forEach(attempt => {
+      if (attempt.correct) return;
+      const t = topics.get(attempt.topic) || { topic: attempt.topic, title: attempt.topicTitle, wrong: 0 };
+      t.wrong += 1;
+      topics.set(attempt.topic, t);
+      const q = questions.get(attempt.questionId) || { questionId: attempt.questionId, prompt: attempt.prompt, topicTitle: attempt.topicTitle, wrong: 0 };
+      q.wrong += 1;
+      questions.set(attempt.questionId, q);
+    });
+    return {
+      topics: [...topics.values()].filter(t => t.wrong >= 2).sort((a, b) => b.wrong - a.wrong),
+      questions: [...questions.values()].filter(q => q.wrong >= 2).sort((a, b) => b.wrong - a.wrong)
+    };
+  }
+
+  // Сигналы для адаптивного подбора: слабые темы, слабые типы заданий, слабые навыки из диагностики.
+  function getAdaptiveSignals(state, diagnostic) {
+    const topics = new Map();
+    getAnalytics(state).topics.forEach(t => {
+      if (t.recentAccuracy !== null) topics.set(t.id, t.recentAccuracy);
+    });
+    const typeTotals = new Map();
+    state.attempts.forEach(attempt => {
+      const s = typeTotals.get(attempt.type) || { t: 0, c: 0 };
+      s.t += 1;
+      if (attempt.correct) s.c += 1;
+      typeTotals.set(attempt.type, s);
+    });
+    const types = new Map();
+    typeTotals.forEach((s, key) => {
+      if (s.t >= 3) types.set(key, Math.round(s.c / s.t * 100));
+    });
+    const categories = new Map();
+    const skills = window.DiagnosticEngine ? window.DiagnosticEngine.getSkillScores(diagnostic) : {};
+    Object.entries(skills).forEach(([skill, value]) => {
+      if (value == null) return;
+      (SKILL_CATEGORIES[skill] || []).forEach(category => categories.set(category, value));
+    });
+    return { topics, types, categories };
+  }
+
+  function questionPriority(question, signals, targetIndex, levelOrder, seen) {
+    let score = 0;
+    const topicAccuracy = signals.topics.get(question.topic);    if (topicAccuracy === undefined) score += 1.5;
+    else if (topicAccuracy < 70) score += 3;
+    const typeAccuracy = signals.types.get(question.type);
+    if (typeAccuracy !== undefined && typeAccuracy < 60) score += 2;
+    const categoryScore = signals.categories.get(question.category);
+    if (categoryScore !== undefined && categoryScore < 70) score += 2;
+    score -= Math.abs(levelOrder.get(question.level) - targetIndex) * 1.5;
+    score -= (seen.get(question.id) || 0) * 0.4;
+    return score;
+  }
+
+    function getQuestionPool(state, activeView) {
     const all = getQuestions();
     const selection = state.selection;
     const topic = selection.topic;
     let pool = all.filter(question => {
-            if (activeView.category !== "all" && question.category !== activeView.category) return false;
+      if (activeView.category !== "all" && question.category !== activeView.category) return false;
       if (question.slangOnly && !activeView.isSlangEnabled()) return false;
       if (topic && topic !== "all" && question.topic !== topic) return false;
       if (selection.type !== "all" && question.type !== selection.type) return false;
       return true;
     });
+
     if (activeView.mode === "errors") {
-      const openErrors = new Map(getMistakes(state).map(mistake => [mistake.questionId, mistake]));      pool = pool.filter(question => openErrors.has(question.id) &&
+      const schedule = new Map(buildErrorSchedule(state).map(item => [item.questionId, item]));
+      pool = pool.filter(question => schedule.has(question.id) &&
         !activeView.deferred.has(question.id) &&
         (selection.level === "auto" || question.level === selection.level));
-      pool.sort((a, b) => openErrors.get(b.id).timestamp.localeCompare(openErrors.get(a.id).timestamp));
+      pool.sort((a, b) => {
+        const x = schedule.get(a.id);
+        const y = schedule.get(b.id);
+        return Number(y.overdue) - Number(x.overdue) || x.due - y.due || a.id.localeCompare(b.id);
+      });
       return pool;
     }
+
     if (selection.level !== "auto") pool = pool.filter(question => question.level === selection.level);
+    const levelOrder = new Map(LEVELS.map((level, index) => [level, index]));
     const targetLevel = selection.level === "auto" ? getCurrentLevel(state) : selection.level;
-    const order = new Map(LEVELS.map((level, index) => [level, index]));
-    const attemptsByQuestion = new Map();
-    state.attempts.forEach(attempt => attemptsByQuestion.set(
-      attempt.questionId,
-      (attemptsByQuestion.get(attempt.questionId) || 0) + 1
-    ));
-    pool.sort((a, b) => {
-      if (selection.level === "auto") {
-        const distance = Math.abs(order.get(a.level) - order.get(targetLevel)) -
-          Math.abs(order.get(b.level) - order.get(targetLevel));
-        if (distance) return distance;
-      }
-      const countDifference = (attemptsByQuestion.get(a.id) || 0) - (attemptsByQuestion.get(b.id) || 0);
-      return countDifference || a.id.localeCompare(b.id);
-    });
-    return pool;
+    const targetIndex = levelOrder.get(targetLevel);
+    const seen = new Map();
+    state.attempts.forEach(attempt => seen.set(attempt.questionId, (seen.get(attempt.questionId) || 0) + 1));
+    const signals = getAdaptiveSignals(state, activeView.diagnostic);
+
+    return pool
+      .map(question => ({ question, score: questionPriority(question, signals, targetIndex, levelOrder, seen) }))
+      .sort((a, b) => b.score - a.score || a.question.id.localeCompare(b.question.id))
+      .map(item => item.question);
   }
 
   function resetCurrent() {
@@ -638,7 +752,8 @@
     const pool = active.question ? [active.question] : getQuestionPool(state, active);
     const question = active.question || pool[0] || null;
     active.question = question;
-    const allOpenMistakes = getMistakes(state);
+    const allOpenMistakes = buildErrorSchedule(state);
+    const recurring = getRecurringProblems(state);
     const roundComplete = mode === "errors" && !question && allOpenMistakes.length > 0 &&
       allOpenMistakes.every(item => active.deferred.has(item.questionId));
     const questionMarkup = question
@@ -672,6 +787,7 @@
           <div class="row pe-actions">${errorButton}</div>
         </div>
         <aside class="pe-side">
+          <section class="c"><h3>Повторяющиеся проблемы</h3>${recurring.topics.length ? recurring.topics.slice(0, 3).map(t => `<div class="m">${escapeHtml(t.title)} — ошибок: ${t.wrong}</div>`).join("") : '<p class="m">Повторяющихся тем пока нет.</p>'}<p class="m">Сегодня к повторению: ${allOpenMistakes.filter(i => i.overdue).length} · открыто всего: ${allOpenMistakes.length}</p></section>
           <section class="c"><h3>Следующие темы</h3><p class="m">${analytics.weakTopics.length ? "Рекомендации основаны на последних ответах; один ответ не меняет уровень." : "Начни с новой темы или продолжи занятия."}</p><div class="pe-recommendations">${recommendations}</div></section>
           <section class="c"><h3>Результаты</h3><div class="pe-metrics"><div><b>${analytics.total}</b><span class="m">заданий</span></div><div><b>${analytics.accuracy}%</b><span class="m">точность</span></div><div><b>${allOpenMistakes.length}</b><span class="m">ошибок к повторению</span></div></div><p class="m">${trendLabel}</p><p class="m">Уровень меняется по серии из 8 ответов минимум в 3 темах: повышение — от 80% точности, снижение после устойчивого результата ниже 50%.</p></section>
         </aside>
@@ -808,6 +924,7 @@ const button = event.target.closest("[data-pe-action]");
       category,
       mode,
      onSave: options.onSave,
+     diagnostic: options.diagnostic || null,
       isSlangEnabled: typeof options.isSlangEnabled === "function" ? options.isSlangEnabled : () => false,
 
       question: null,
@@ -838,7 +955,9 @@ const button = event.target.closest("[data-pe-action]");
   }
 
   window.PracticeEngine = {
-    mount,
+    mount, 
+   buildErrorSchedule,
+    getRecurringProblems,
     registerPack,
     normalizeState,
     mergeStates,

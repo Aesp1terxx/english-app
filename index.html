@@ -164,6 +164,7 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <script src="supabase-store.js"></script>
 <script src="practice-content.js"></script>
 <script src="practice-engine.js"></script>
+<script src="diagnostic.js"></script>
 <script src="slang-content.js"></script>
 <script src="ai-adapter.js"></script>
 
@@ -172,9 +173,11 @@ const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice",
 const SECTION_INFO={
   dashboard:{description:"Твой персональный учебный центр"},
     learn:{description:"Уроки, материалы, заметки и разговорный английский",views:[["course","English File"],["notes","My Notes"],["slang","Learn Slang"]]},
-  practice:{description:"Интерактивная практика B1–B2",views:[["grammar","Grammar"],["vocabulary","Vocabulary"],["mixed","Mixed Practice"],["error-review","Error Review"],["reading","Reading"],["use-of-english","Use of English"],["writing","Writing"],["listening","Listening"],["speaking","Speaking"],["inbox","Saved Errors & Inbox"]]},
+  practice:{description:"Интерактивная практика B1–B2",views:[["grammar","Grammar"],["vocabulary","Vocabulary"],["mixed","Mixed Practice"],["error-review","Error Review"],["reading","Reading"],["use-of-english","Use of English"],["writing","Writing"],["listening","Listening"],["speaking","Speaking"],["inbox","Saved Errors & Inbox"],["diagnostic","Диагностика B1–B2"]]
+},
   vocabulary:{description:"Словарь и интервальное повторение",views:[["flashcards","Flashcards"],["my-vocabulary","My Vocabulary"],["srs","Spaced Repetition"]]},
-  progress:{description:"Динамика обучения и зоны роста",views:[["overview","Overview"],["skills","Skills"],["grammar-analytics","Grammar Analytics"],["vocabulary-analytics","Vocabulary Analytics"],["mistakes","Mistakes History"]]},
+  progress:{description:"Динамика обучения и зоны роста",views:[["overview","Overview"],["readiness","B2 Readiness"],
+["skills","Skills"],["grammar-analytics","Grammar Analytics"],["vocabulary-analytics","Vocabulary Analytics"],["mistakes","Mistakes History"]]},
   coach:{description:"Персональная помощь с английским"},
   settings:{description:"Профиль, аккаунт и оформление"}
 };
@@ -364,7 +367,8 @@ function migrateAppSrsState() {
   S.cards = S.cards.map(migrateCardSrs);
   S.srs = normalizeSrsState(S.srs);
   S.practice = PracticeEngine.normalizeState(S.practice);
-    S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
+  S.diagnostic = DiagnosticEngine.normalizeProfile(S.diagnostic);
+  S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
   S.schemaVersion = SCHEMA_VERSION;
 }
 
@@ -382,7 +386,9 @@ function syncSettingsPayload() {
     srs: S.srs,
     practice: S.practice,
     slang: S.slang,
-    pendingDeletes: S.pendingDeletes
+    pendingDeletes: S.pendingDeletes,
+    diagnostic: S.diagnostic
+
   };
 }
 
@@ -666,7 +672,7 @@ document.addEventListener("click",handleSectionNavigation);
 let rv=null;
 function vDashboard(){
   if(PRE)return vPre();
-  const counts=reviewCounts(),stats=reviewStats(),learned=S.cards.filter(card=>Number(card.ivl)>=21).length,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,3),practiceMistakes=PracticeEngine.getMistakes(S.practice).length;
+  const counts=reviewCounts(),stats=reviewStats(),learned=S.cards.filter(card=>Number(card.ivl)>=21).length,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,3),practiceMistakes=PracticeEngine.buildErrorSchedule(S.practice).length;
   const hour=new Date().getHours(),greeting=hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
   const name=activeUser&&activeUser.email?activeUser.email.split("@")[0]:"";
   const progress=S.cards.length?Math.round(learned/S.cards.length*100):0;
@@ -831,7 +837,16 @@ function vSlang(){
     cats.map((c,i)=>`<section class="c"><details ${i===0?"open":""}><summary>${esc(c.title)}</summary><p class="m">${esc(c.description)}</p>${c.entries.map(slangEntryCard).join("")}</details></section>`).join("");
 }
 const PRACTICE_VIEW_CATEGORIES={grammar:"grammar",vocabulary:"vocabulary",mixed:"all","error-review":"all","use-of-english":"use-of-english",reading:"reading",writing:"writing",listening:"listening"};
+
 function vPractice(){
+  if(S.subview==="diagnostic"){
+    $("#v").innerHTML='<div id="diagnostic-root"></div>';
+    DiagnosticEngine.mount($("#diagnostic-root"),{
+      profile:S.diagnostic,
+      onSave(profile){S.diagnostic=DiagnosticEngine.normalizeProfile(profile);save()}
+    });
+    return;
+  }
   if(S.subview==="inbox"){vErrorReview();return}
   if(S.subview==="speaking"){vSpeak();return}
   $("#v").innerHTML=slangBanner()+'<div id="practice-root"></div>';
@@ -840,9 +855,11 @@ function vPractice(){
     category:PRACTICE_VIEW_CATEGORIES[S.subview]||"grammar",
     mode:S.subview==="error-review"?"errors":"practice",
     isSlangEnabled:slangOn,
+    diagnostic:S.diagnostic,
     onSave(state){S.practice=PracticeEngine.normalizeState(state);save()}
   });
-}        
+}
+  
 function vVocabulary(){cardsUi.mode=S.subview==="my-vocabulary"?"list":"study";if(S.subview==="srs")vReview();else vCards()}
 
 function vErrorReview(){
@@ -888,6 +905,24 @@ function vProgress(){
   if(S.subview==="vocabulary-analytics"){progressVocabulary();return}
   if(S.subview==="mistakes"){progressMistakes();return}
   progressOverview();
+}
+function vReadiness(){
+  const r=DiagnosticEngine.computeB2Readiness({diagnostic:S.diagnostic,practice:S.practice,cards:S.cards});
+  const angle=Math.round(r.score*3.6);
+  $("#v").innerHTML=`<div class="c hero"><div class="m">Индекс готовности к B2</div>
+    <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:12px 0">
+      <div role="img" aria-label="Готовность ${r.score}%" style="width:132px;height:132px;border-radius:50%;background:conic-gradient(var(--acc) ${angle}deg,var(--line) 0);display:grid;place-items:center">
+        <div style="width:100px;height:100px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:28px;font-weight:700">${r.score}%</div>
+      </div>
+      <div><h2>${esc(r.label)}</h2><p class="m">Достоверность: ${esc(r.confidence)} · учтено компонентов: ${r.parts.length} из 5</p></div>
+    </div>
+    <p class="m">${esc(r.formula)}. Веса: диагностика 25%, практика B1+/B2 25%, темы 20%, словарь 15%, закрытые ошибки 15%. Компоненты без данных не штрафуют: они исключаются из расчёта.</p>
+  </div>
+  <section class="c"><h2>Компоненты</h2>
+    <div class="analytics-list">${r.parts.map(p=>`<div class="analytics-line"><span>${esc(p.label)}</span><div class="bar"><i style="width:${p.value}%"></i></div><b>${p.value}%</b></div>`).join("")}</div>
+    ${r.missing.length?`<h3>Чтобы уточнить оценку</h3><ul>${r.missing.map(m=>`<li>${esc(m)}</li>`).join("")}</ul>`:""}
+    <div class="row">${sectionButton("practice","diagnostic","Диагностика")}${sectionButton("practice","mixed","Mixed Practice")}${sectionButton("vocabulary","srs","Повторение")}</div>
+  </section>`;
 }
 function vCoach(){
   $("#v").innerHTML=`<div class="c hero"><div class="m">AI COACH</div><h2>What would you like to work on?</h2><p class="m">Попроси объяснить правило, разобрать ошибку или дать обратную связь по тексту. Если ИИ-провайдер ещё не подключён, ответ будет заглушкой с пояснением. Остальные разделы работают без него.
@@ -1142,19 +1177,20 @@ requestPersistentStorage();
         ]);
       } else {
         const localCards=S.cards,localNotes=S.notes,localErrors=S.errors;
-        const localSrs=S.srs,localPending=S.pendingDeletes,localPractice=S.practice;
+         const localSrs=S.srs,localPending=S.pendingDeletes,localPractice=S.practice,localDiagnostic=S.diagnostic;
         S.pendingDeletes=mergePendingDeletes(localPending,settings&&settings.pendingDeletes);
         const withoutPending=(rows,table)=>rows.filter(row=>!S.pendingDeletes[table].includes(String(row.data.id)));
         S.cards=mergeRecords(localCards.filter(card=>!S.pendingDeletes.flashcards.includes(String(card.id))),withoutPending(cards,"flashcards"),"flashcards").map(migrateCardSrs);
         S.notes=mergeRecords(localNotes.filter(note=>!S.pendingDeletes.notes.includes(String(note.id))),withoutPending(notes,"notes"),"notes");
         S.errors=mergeRecords(localErrors.filter(item=>!S.pendingDeletes.errors.includes(String(item.id))),withoutPending(errors,"errors"),"errors");
         if(settings){
-                    ["theme","tab","subview","lastActivity","cur","seeded","ui","slang"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
+        ["theme","tab","subview","lastActivity","cur","seeded","ui","slang"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
         }
         normalizeTab();
         S.srs=mergeSrsState(localSrs,settings&&settings.srs);
         S.practice=PracticeEngine.mergeStates(localPractice,settings&&settings.practice);
-        migrateAppSrsState();
+        S.diagnostic=DiagnosticEngine.mergeProfiles(localDiagnostic,settings&&settings.diagnostic);
+       migrateAppSrsState();
         save();
       }
 
