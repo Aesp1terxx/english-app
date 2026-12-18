@@ -25,7 +25,7 @@
 
   function getTopics() {
     const packs = Array.isArray(window.PRACTICE_PACKS) ? window.PRACTICE_PACKS : [];
-    return packs.flatMap(pack => Array.isArray(pack.topics) ? pack.topics.map(item => ({ ...item, packId: pack.id })) : []);
+    return packs.flatMap(pack => Array.isArray(pack.topics) ? pack.topics.map(item => ({ ...item, packId: pack.id, source: item.source || pack.source || "builtin" })) : []);
   }
 
     function validateSlang(question) {
@@ -69,6 +69,7 @@
           topic: item.id,
           topicTitle: item.title,
           packId: item.packId,
+          source: item.source || "builtin",
           slangOnly: item.slangOnly === true
         };
       });
@@ -96,6 +97,13 @@
       window.PRACTICE_PACKS = packs;
       throw error;
     }
+    return true;
+  }
+
+    // Удаляет все пакеты с указанным source (например, "user") перед повторной регистрацией.
+  function removePacksBySource(source) {
+    const packs = Array.isArray(window.PRACTICE_PACKS) ? window.PRACTICE_PACKS : [];
+    window.PRACTICE_PACKS = packs.filter(pack => pack.source !== source);
     return true;
   }
 
@@ -959,6 +967,7 @@ const button = event.target.closest("[data-pe-action]");
    buildErrorSchedule,
     getRecurringProblems,
     registerPack,
+    removePacksBySource,
     normalizeState,
     mergeStates,
     gradeAnswer,

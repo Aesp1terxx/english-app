@@ -167,12 +167,16 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <script src="diagnostic.js"></script>
 <script src="slang-content.js"></script>
 <script src="ai-adapter.js"></script>
+<script src="library-content.js"></script>
+<script src="library-engine.js"></script>
+<script src="material-generator.js"></script>
+
 
 <script>
 const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice","Practice","✎"],["vocabulary","Vocabulary","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Settings","⚙"]];
 const SECTION_INFO={
   dashboard:{description:"Твой персональный учебный центр"},
-    learn:{description:"Уроки, материалы, заметки и разговорный английский",views:[["course","English File"],["notes","My Notes"],["slang","Learn Slang"]]},
+     learn:{description:"Уроки, юниты, свои материалы, заметки и разговорный английский",views:[["course","English File"],["units","Юниты B1→B2"],["materials","Мои материалы"],["notes","My Notes"],["slang","Learn Slang"]]},
   practice:{description:"Интерактивная практика B1–B2",views:[["grammar","Grammar"],["vocabulary","Vocabulary"],["mixed","Mixed Practice"],["error-review","Error Review"],["reading","Reading"],["use-of-english","Use of English"],["writing","Writing"],["listening","Listening"],["speaking","Speaking"],["inbox","Saved Errors & Inbox"],["diagnostic","Диагностика B1–B2"]]
 },
   vocabulary:{description:"Словарь и интервальное повторение",views:[["flashcards","Flashcards"],["my-vocabulary","My Vocabulary"],["srs","Spaced Repetition"]]},
@@ -368,6 +372,9 @@ function migrateAppSrsState() {
   S.srs = normalizeSrsState(S.srs);
   S.practice = PracticeEngine.normalizeState(S.practice);
   S.diagnostic = DiagnosticEngine.normalizeProfile(S.diagnostic);
+  S.library = LibraryEngine.normalizeLibrary(S.library);
+  S.userPacks = MaterialGenerator.normalizeUserPacks(S.userPacks);
+  MaterialGenerator.registerUserPacks(S.userPacks);
   S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
   S.schemaVersion = SCHEMA_VERSION;
 }
@@ -387,8 +394,9 @@ function syncSettingsPayload() {
     practice: S.practice,
     slang: S.slang,
     pendingDeletes: S.pendingDeletes,
-    diagnostic: S.diagnostic
-
+    diagnostic: S.diagnostic,
+    library: S.library,
+    userPacks: S.userPacks
   };
 }
 
@@ -656,6 +664,7 @@ function sectionButton(section,subview,label,kind=""){
 function show(){
   normalizeTab();
     if(S.tab!=="settings"&&themePanel){getThemeParking().append(themePanel);themePanel.hidden=true}
+  if(window.LibraryEngine&&LibraryEngine.closeFinishedUnits(S,S.cards))save();
   nav();
   renderSectionHeader();
   const views=Object.assign(Object.create(null),{dashboard:vDashboard,learn:vLearn,practice:vPractice,vocabulary:vVocabulary,progress:vProgress,coach:vCoach,settings:vSettings});
@@ -1178,6 +1187,7 @@ requestPersistentStorage();
       } else {
         const localCards=S.cards,localNotes=S.notes,localErrors=S.errors;
          const localSrs=S.srs,localPending=S.pendingDeletes,localPractice=S.practice,localDiagnostic=S.diagnostic;
+         const localLibrary=S.library,localUserPacks=S.userPacks;
         S.pendingDeletes=mergePendingDeletes(localPending,settings&&settings.pendingDeletes);
         const withoutPending=(rows,table)=>rows.filter(row=>!S.pendingDeletes[table].includes(String(row.data.id)));
         S.cards=mergeRecords(localCards.filter(card=>!S.pendingDeletes.flashcards.includes(String(card.id))),withoutPending(cards,"flashcards"),"flashcards").map(migrateCardSrs);
@@ -1190,6 +1200,9 @@ requestPersistentStorage();
         S.srs=mergeSrsState(localSrs,settings&&settings.srs);
         S.practice=PracticeEngine.mergeStates(localPractice,settings&&settings.practice);
         S.diagnostic=DiagnosticEngine.mergeProfiles(localDiagnostic,settings&&settings.diagnostic);
+        S.library=LibraryEngine.mergeLibrary(localLibrary,settings&&settings.library);
+        S.userPacks=MaterialGenerator.mergeUserPacks(localUserPacks,settings&&settings.userPacks);
+
        migrateAppSrsState();
         save();
       }
