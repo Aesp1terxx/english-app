@@ -186,6 +186,16 @@ const TOP=["A time you changed your mind","Your ideal weekend","Technology: help
 const SCHEMA_VERSION = 2;
 let S={schemaVersion:1,cards:[],errors:[],notes:[],practice:{},theme:"bento",tab:"dashboard"},ref=null,tmr,ses=null,activeUser=null;
 const $=s=>document.querySelector(s),themePanel=document.getElementById("theme"),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
+function getThemeParking(){
+  let parking=document.getElementById("theme-parking");
+  if(!parking){
+    parking=document.createElement("div");
+    parking.id="theme-parking";
+    parking.hidden=true;
+    document.body.appendChild(parking);
+  }
+  return parking;
+}
 try{const l=localStorage.getItem("eng");if(l){const stored=JSON.parse(l);S={...S,...stored,schemaVersion:Number(stored.schemaVersion)||1}}}catch(e){}
 function isValidTab(tab){return typeof tab==="string"&&TABS.some(([key])=>key===tab)}
 function normalizeTab(){
@@ -639,7 +649,7 @@ function sectionButton(section,subview,label,kind=""){
 }
 function show(){
   normalizeTab();
-  if(S.tab!=="settings"){$("#theme-parking").append(themePanel);themePanel.hidden=true}
+    if(S.tab!=="settings"&&themePanel){getThemeParking().append(themePanel);themePanel.hidden=true}
   nav();
   renderSectionHeader();
   const views=Object.assign(Object.create(null),{dashboard:vDashboard,learn:vLearn,practice:vPractice,vocabulary:vVocabulary,progress:vProgress,coach:vCoach,settings:vSettings});
@@ -879,7 +889,8 @@ function vSettings(){
   <section class="c"><h2>Slang Mode</h2><p class="m">Выключен по умолчанию. Когда включён, в Practice появляется плашка Learn Slang, а раздел Learn получает разговорный словарь с пояснениями. Формальные задания не меняются.</p><p><b>Статус:</b> ${on?"включён":"выключен"}</p><button id="slang-toggle" class="${on?"s":"p"}" aria-pressed="${on}">${on?"Выключить Slang Mode":"Включить Slang Mode"}</button></section>
   <section class="c"><h2>Данные и резервные копии</h2><p class="m">Копия содержит все данные приложения (ключ eng), фон (eng-wall) и прогресс Practice. Импорт заменяет текущие данные; перед заменой автоматически скачивается копия текущих.</p><div class="row"><button class="p" id="backup-export">Экспорт данных (JSON)</button><button id="backup-import-btn">Импорт данных</button><button id="mistakes-csv">Ошибки (CSV)</button></div><input type="file" id="backup-file" accept="application/json,.json" hidden><p id="backup-status" class="m" role="status" aria-live="polite"></p><p class="m" id="persist-status"></p></section>
   <section class="c"><h2>Learning preferences</h2>`;
-  $("#settings-theme-slot").append(themePanel);themePanel.hidden=false;
+    const themeSlot=$("#settings-theme-slot");
+  if(themeSlot&&themePanel){themeSlot.append(themePanel);themePanel.hidden=false}
   const signOut=$("#sign-out");
   if(signOut)signOut.onclick=async()=>{const status=$("#account-status");try{await window.supabaseStore.signOut();activeUser=null;cloudSyncReady=false;cloudSnapshotReady=false;$("#auth-overlay").style.display="flex";$("#auth-message").textContent="Вы вышли. Локальные данные сохранены на устройстве.";}catch(error){if(status)status.textContent="Не удалось выйти: "+(error.message||"ошибка")}};
   const signIn=$("#show-sign-in");if(signIn)signIn.onclick=()=>{$("#auth-overlay").style.display="flex"};
