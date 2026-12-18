@@ -28,6 +28,16 @@
     return packs.flatMap(pack => Array.isArray(pack.topics) ? pack.topics.map(item => ({ ...item, packId: pack.id })) : []);
   }
 
+    function validateSlang(question) {
+    const slang = question.slang;
+    if (!slang || typeof slang !== "object" ||
+        typeof slang.casual !== "string" || typeof slang.neutral !== "string" ||
+        typeof slang.note !== "string" ||
+        (slang.slangId !== undefined && typeof slang.slangId !== "string")) {
+      throw new Error("Invalid slang block in question: " + question.id);
+    }
+  }
+
   function getQuestions() {
     const questions = new Set();
     return getTopics().flatMap(item => {
@@ -48,13 +58,18 @@
         if (question.type === "open-response" && !Array.isArray(question.checklist)) {
           throw new Error("Open Response question requires a checklist: " + question.id);
         }
+        if (question.orderFree !== undefined && typeof question.orderFree !== "boolean") {
+          throw new Error("orderFree must be boolean: " + question.id);
+        }
+        if (question.slang !== undefined) validateSlang(question);
         questions.add(question.id);
         return {
           ...question,
           category: item.category,
           topic: item.id,
           topicTitle: item.title,
-          packId: item.packId
+          packId: item.packId,
+          slangOnly: item.slangOnly === true
         };
       });
     });
@@ -122,21 +137,107 @@
     };
   }
 
-  function canonicalAnswer(value) {
-    return String(value == null ? "" : value)
+    const CONTRACTION_RULES = [
+    [/\bcan't\b/g, "can not"],
+    [/\bcannot\b/g, "can not"],
+    [/\bwon't\b/g, "will not"],
+    [/\bshan't\b/g, "shall not"],
+    [/\b([a-z]+)n't\b/g, "$1 not"],
+    [/\blet's\b/g, "let us"],
+    [/\b(it|that|there|here|what|where|who|he|she|how)'s (been|got|had)\b/g, "$1 has $2"],
+    [/\b(it|that|there|here|what|where|who|he|she|how)'s\b/g, "$1 is"],
+    [/\bi'm\b/g, "i am"],
+    [/\b(we|you|they)'re\b/g, "$1 are"],
+    [/\b(i|we|you|they)'ve\b/g, "$1 have"],
+    [/\b([a-z]+)'ll\b/g, "$1 will"],
+    [/\b(i|you|he|she|we|they)'d\b/g, "$1 would"]
+  ];
+
+  function canonicalTokens(value) {
+    let text = String(value == null ? "" : value)
       .toLowerCase()
-      .replace(/[’‘]/g, "'")
-      .replace(/[“”]/g, '"')
-      .trim()
-      .replace(/^[\s"'`.,!?;:]+|[\s"'`.,!?;:]+$/g, "")
-      .replace(/\s+/g, " ");
+      .replace(/[’‘`]/g, "'")
+      .replace(/[“”]/g, "\"");
+    CONTRACTION_RULES.forEach(([pattern, replacement]) => {
+      text = text.replace(pattern, replacement);
+    });
+    return text
+      .replace(/[^\p{L}\p{N}\s-]+/gu, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function editDistance(a, b) {
+    const rows = a.length + 1;
+    const cols = b.length + 1;
+    const d = Array.from({ length: rows }, (_, i) =>
+      Array.from({ length: cols }, (_, j) => (i === 0 ? j : j === 0 ? i : 0))
+    );
+    for (let i = 1; i < rows; i += 1) {
+      for (let j = 1; j < cols; j += 1) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+          d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+        }
+      }
+    }
+    return d[a.length][b.length];
+  }
+
+  function tokensMatch(response, expected, tolerant) {
+    if (response === expected) return true;
+    if (!tolerant) return false;
+    if (response.length < 6 || expected.length < 6) return false;
+    if (Math.abs(response.length - expected.length) > 2) return false;
+    if (response[0] !== expected[0]) return false;
+    if (response.slice(-2) !== expected.slice(-2)) return false;
+    const allowed = Math.max(response.length, expected.length) >= 10 ? 2 : 1;
+    return editDistance(response, expected) <= allowed;
+  }
+
+  function matchesInOrder(response, expected, tolerant) {
+    return response.length === expected.length &&
+      response.every((token, index) => tokensMatch(token, expected[index], tolerant));
+  }
+
+  function matchesAnyOrder(response, expected, tolerant) {
+    if (response.length !== expected.length) return false;
+    const used = new Array(expected.length).fill(false);
+    return response.every(token => {
+      const index = expected.findIndex((word, position) => !used[position] && tokensMatch(token, word, tolerant));
+      if (index === -1) return false;
+      used[index] = true;
+      return true;
+    });
+  }
+
+  function evaluateAnswer(question, value) {
+    const response = canonicalTokens(value);
+    const expectedSets = [question.answer, ...(Array.isArray(question.answers) ? question.answers : [])]
+      .map(canonicalTokens)
+      .filter(tokens => tokens.length);
+    if (!response.length || !expectedSets.length) return { correct: false, note: "" };
+
+    const tolerant = question.type !== "multiple-choice" && question.strict !== true;
+    const orderFree = question.orderFree === true;
+    const checks = [
+      { note: "", test: (r, e) => matchesInOrder(r, e, false) },
+      { note: "order", test: (r, e) => orderFree && matchesAnyOrder(r, e, false) },
+      { note: "typo", test: (r, e) => tolerant && matchesInOrder(r, e, true) },
+      { note: "typo", test: (r, e) => tolerant && orderFree && matchesAnyOrder(r, e, true) }
+    ];
+
+    for (const check of checks) {
+      if (expectedSets.some(expected => check.test(response, expected))) {
+        return { correct: true, note: check.note };
+      }
+    }
+    return { correct: false, note: "" };
   }
 
   function gradeAnswer(question, value) {
-    const response = canonicalAnswer(value);
-    if (!response) return false;
-    const accepted = [question.answer, ...(Array.isArray(question.answers) ? question.answers : [])];
-    return accepted.some(answer => canonicalAnswer(answer) === response);
+    return evaluateAnswer(question, value).correct;
   }
 
   function attemptId() {
@@ -286,7 +387,8 @@
     const selection = state.selection;
     const topic = selection.topic;
     let pool = all.filter(question => {
-      if (activeView.category !== "all" && question.category !== activeView.category) return false;
+            if (activeView.category !== "all" && question.category !== activeView.category) return false;
+      if (question.slangOnly && !activeView.isSlangEnabled()) return false;
       if (topic && topic !== "all" && question.topic !== topic) return false;
       if (selection.type !== "all" && question.type !== selection.type) return false;
       return true;
@@ -344,7 +446,7 @@
     render();
   }
 
-  function recordAttempt(question, response, correct) {
+    function recordAttempt(question, response, correct, gradeNote = "") {
     const record = {
       id: attemptId(),
       questionId: question.id,
@@ -360,6 +462,13 @@
       explanation: question.explanation,
       mistakeReason: question.mistakeReason,
       correct,
+      gradeNote: correct ? String(gradeNote || "") : "",
+      slang: question.slang ? {
+        casual: question.slang.casual,
+        neutral: question.slang.neutral,
+        note: question.slang.note,
+        slangId: question.slang.slangId || ""
+      } : null,
       timestamp: new Date().toISOString(),
       mode: active.mode
     };
@@ -383,7 +492,8 @@
       render();
       return;
     }
-    recordAttempt(question, response, gradeAnswer(question, response));
+    const grade = evaluateAnswer(question, response);
+    recordAttempt(question, response, grade.correct, grade.note);
   }
 
   function selfAssess(correct) {
@@ -391,17 +501,45 @@
     recordAttempt(active.question, active.draft, correct);
   }
 
+    function slangEnabled() {
+    return Boolean(active && typeof active.isSlangEnabled === "function" && active.isSlangEnabled());
+  }
+
+  function gradeNoteText(note) {
+    if (note === "typo") return "Принято с учётом небольшой опечатки.";
+    if (note === "order") return "Принято: порядок слов здесь не важен.";
+    return "";
+  }
+
+  function slangFeedback(record) {
+    const slang = record.slang;
+    if (!slang || !slangEnabled()) return "";
+    const entry = slang.slangId ? getSlangEntry(slang.slangId) : null;
+    return `<div class="pe-slang-compare">
+      <p><span class="pill">Slang Mode</span> <b>Нейтрально / Разговорно</b></p>
+      <div class="slang-compare">
+        <div><div class="m">Нейтрально</div>${escapeHtml(slang.neutral)}</div>
+        <div><div class="m">Разговорно</div>${escapeHtml(slang.casual)}</div>
+        ${entry ? `<div><div class="m">Значение</div>${escapeHtml(entry.meaning)}</div>` : ""}
+      </div>
+      ${entry ? `<p class="m">✓ Уместно: ${escapeHtml(entry.useWhen)}</p><p class="m">✗ Лучше нейтрально: ${escapeHtml(entry.avoidWhen)}</p>` : ""}
+      <p class="m">${escapeHtml(slang.note)}</p>
+      <div class="row"><button type="button" data-pe-action="learn-slang" data-pe-slang-id="${escapeHtml(slang.slangId || "")}">Открыть Learn Slang</button></div>
+    </div>`;
+  }
+
   function renderFeedback(result) {
     const record = result.record;
+    const note = gradeNoteText(record.gradeNote);
     return `<section class="pe-feedback ${result.correct ? "pe-feedback-correct" : "pe-feedback-incorrect"}" role="status" aria-live="polite">
       <h3>${result.correct ? "Correct!" : "Not quite"}</h3>
+      ${note ? `<p class="m">${escapeHtml(note)}</p>` : ""}
       <p><b>Правильный ответ:</b> ${escapeHtml(record.correctAnswer)}</p>
       <p><b>Объяснение:</b> ${escapeHtml(record.explanation)}</p>
       <p><b>Типичная ошибка:</b> ${escapeHtml(record.mistakeReason)}</p>
+      ${slangFeedback(record)}
       <button class="p pe-next" type="button" data-pe-action="next">Следующее задание</button>
     </section>`;
-  }  function audioControls() {
-    return `<div class="row"><button type="button" data-pe-action="play">▶ Прослушать</button><button type="button" data-pe-action="transcript">Показать текст</button></div><p id="pe-audio-status" class="m" role="status"></p><div id="pe-transcript" class="out" hidden>${escapeHtml(active.question.audio)}</div>`;
   }
 
   function openBody(question) {
@@ -415,9 +553,15 @@
     return `<form data-pe-form><textarea id="pe-answer" rows="6" required aria-label="Твой текст" placeholder="Напиши свой вариант"></textarea><button class="p pe-submit" type="submit">Сравнить с образцом</button></form>`;
   }
 
+    function slangPlaque(question) {
+    if (!question.slang || !slangEnabled()) return "";
+    return `<div class="slang-plaque pe-slang-plaque"><div><span class="pill">Slang Mode</span> <span class="m">Есть разговорный вариант. Сравнение «Нейтрально / Разговорно» появится после ответа.</span></div><button type="button" data-pe-action="learn-slang" data-pe-slang-id="${escapeHtml(question.slang.slangId || "")}">Learn Slang</button></div>`;
+  }
+
   function questionBody(question) {
     const passage = question.passage ? `<div class="practice-passage">${escapeHtml(question.passage)}</div>` : "";
     const audio = question.audio ? audioControls() : "";
+    const plaque = slangPlaque(question);
     const prompt = `<p class="pe-prompt">${escapeHtml(question.prompt)}</p>`;
     if (question.type === "open-response") {
       return `${passage}${prompt}${openBody(question)}`;
@@ -426,18 +570,18 @@
       const options = question.options.map(option =>
         `<button type="button" data-pe-choice="${escapeHtml(option)}">${escapeHtml(option)}</button>`
       ).join("");
-      return `${passage}${audio}${prompt}<div class="pe-options" role="group" aria-label="Варианты ответа">${options}</div>`;
+      return `${passage}${audio}${plaque}${prompt}<div class="pe-options" role="group" aria-label="Варианты ответа">${options}</div>`;
     }
     const label = question.type === "word-formation"
       ? `<p class="m">Образуйте слово от: <b>${escapeHtml(question.baseWord)}</b></p>`
-      : question.type === "sentence-transformation"
+      : question.type === "sentence-transformation" && question.keyword
         ? `<p class="m">Ключевое слово: <b>${escapeHtml(question.keyword)}</b></p>`
         : "";
     const isLong = question.type === "error-correction" || question.type === "sentence-transformation";
     const control = isLong
       ? `<textarea id="pe-answer" rows="3" required autocomplete="off" aria-label="Твой ответ" placeholder="Напиши полный вариант"></textarea>`
       : `<input id="pe-answer" type="text" required autocomplete="off" aria-label="Твой ответ" placeholder="Введи ответ">`;
-    return `${passage}${audio}${prompt}${label}<form data-pe-form>${control}<button class="p pe-submit" type="submit">Проверить ответ</button></form>`;
+    return `${passage}${audio}${plaque}${prompt}${label}<form data-pe-form>${control}<button class="p pe-submit" type="submit">Проверить ответ</button></form>`;
   }
 
   function playAudio() {
@@ -459,7 +603,9 @@
   }
 
   function topicSelectOptions(category, selected) {
-    const topics = getTopics().filter(item => category === "all" || item.category === category);
+        const topics = getTopics().filter(item =>
+      (category === "all" || item.category === category) && (!item.slangOnly || slangEnabled())
+    );
     const allowAll = category === "all";
     return `${allowAll ? `<option value="all"${selected === "all" ? " selected" : ""}>Все темы</option>` : ""}
       ${topics.map(item => `<option value="${escapeHtml(item.id)}"${selected === item.id ? " selected" : ""}>${escapeHtml(item.title)}</option>`).join("")}`;
@@ -615,6 +761,9 @@ const button = event.target.closest("[data-pe-action]");
         resetCurrent();
         render();
         break;
+            case "learn-slang":
+        if (typeof window.openSlangEntry === "function") window.openSlangEntry(button.dataset.peSlangId);
+        break;
       case "play":
         playAudio();
         break;
@@ -658,7 +807,9 @@ const button = event.target.closest("[data-pe-action]");
       state,
       category,
       mode,
-      onSave: options.onSave,
+     onSave: options.onSave,
+      isSlangEnabled: typeof options.isSlangEnabled === "function" ? options.isSlangEnabled : () => false,
+
       question: null,
       feedback: null,
       draft: null,
@@ -675,12 +826,25 @@ const button = event.target.closest("[data-pe-action]");
     options.onSave(state);
   }
 
+    function getSlangEntry(id) {
+    const categories = window.SLANG_CONTENT && Array.isArray(window.SLANG_CONTENT.categories)
+      ? window.SLANG_CONTENT.categories
+      : [];
+    for (const category of categories) {
+      const entry = (category.entries || []).find(item => item.id === id);
+      if (entry) return entry;
+    }
+    return null;
+  }
+
   window.PracticeEngine = {
     mount,
     registerPack,
     normalizeState,
     mergeStates,
     gradeAnswer,
+    evaluateAnswer,
+    getSlangEntry,
     getCurrentLevel,
     getMistakes,
     getMistakeHistory,

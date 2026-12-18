@@ -73,7 +73,8 @@
         task("phrasal-b2-error", "B2", "error-correction", "Correct the one mistake: We ran out the printer paper during the exam.", "We ran out of the printer paper during the exam.", "Единственная ошибка — пропущен предлог of. Фразовый глагол run out of + существительное означает «закончиться» (о запасе). Без of фраза неверна.", "Фразовый глагол run out требует предлога of перед дополнением, когда речь о закончившемся запасе.", { answers: ["We ran out of printer paper during the exam."] }),
         task("phrasal-b2-transform", "B2", "sentence-transformation", "Rewrite using CARRY: Please continue working while I answer this call.", "Please carry on working while I answer this call.", "Carry on doing something означает продолжать делать что-либо.", "После carry on используется герундий, а не инфинитив с to.", { keyword: "CARRY", answers: ["Please carry on working while I answer this call."] })
       ]),
-      topic("collocations", "Collocations", "vocabulary", [
+           topic("collocations", "Collocations", "vocabulary", [
+        task("collocations-b1-order", "B1", "gap-filling", "Собери устойчивое сочетание из слов в любом порядке: decision · a · make", "make a decision", "Make a decision — устойчивое сочетание. В этом задании порядок слов в списке не важен, важны сами слова и их форма.", "Do a decision или take a decision звучат неестественно: с decision закреплён глагол make.", { orderFree: true }),
         task("collocations-b1-choice", "B1", "multiple-choice", "Before accepting the job, take time to ___ a decision.", "make", "В английском говорят make a decision.", "Do a decision — буквальный перенос сочетания из некоторых других языков.", { options: ["make", "do", "take", "build"] }),
         task("collocations-b1plus-gap", "B1+", "gap-filling", "Heavy ___ caused delays on the roads this morning.", "rain", "Heavy rain — устойчивое сочетание для сильного дождя.", "Strong rain понятно, но не является обычным нейтральным сочетанием в английском.", { answers: ["rain"] }),
         task("collocations-b2-error", "B2", "error-correction", "Correct the collocation mistake: I did a mistake when I did my homework.", "I made a mistake when I did my homework.", "В английском говорят make a mistake. Сочетание do homework при этом корректно.", "Вспомогательный глагол do используется с homework, но существительное mistake сочетается с make.", { answers: ["I made a mistake while doing my homework."] }),        task("collocations-b2-transform", "B2", "sentence-transformation", "Rewrite using MADE: The committee reached a unanimous decision.", "The committee made a unanimous decision.", "Make a decision — нормативное сочетание, сохраняющее смысл исходного предложения.", "Не заменяйте make на do в сочетании со словом decision.", { keyword: "MADE", answers: ["The committee made a unanimous decision."] })
@@ -97,6 +98,30 @@
         task("uoe-b2-transform", "B2", "sentence-transformation", "Rewrite using DESPITE: Although it was raining, they went for a walk.", "Despite the rain, they went for a walk.", "Despite + существительное: despite the rain. После despite нельзя ставить полное предложение с подлежащим и глаголом.", "Despite was raining ✗ — нужна именная конструкция или -ing, а не придаточное.", { keyword: "DESPITE", answers: ["Despite the rain they went for a walk."] })
       ]),
 
+            {
+        ...topic("spoken-english", "Spoken English (Slang Mode)", "vocabulary", [
+          task("spoken-b1-gap", "B1", "gap-filling", "Заполни пропуск нейтральной формой: I'm ___ call you later.", "going to", "Going to — нейтральная форма для планов. Gonna — разговорная запись того же, уместная в речи и переписке с друзьями.", "Gonna в тесте или письме считается разговорной записью; нейтрально пишем going to.", {
+            slang: { casual: "I'm gonna call you later.", neutral: "I'm going to call you later.", note: "Gonna — устная форма going to: нормально с друзьями, но в тесте и письме пишем going to.", slangId: "gonna" }
+          }),
+          task("spoken-b1plus-choice", "B1+", "multiple-choice", "Друг спрашивает: «Wanna grab a coffee?». Какой вопрос нейтральный?", "Do you want to grab a coffee?", "Wanna — устное сокращение want to. Нейтральный вопрос: Do you want to…?", "Wanna звучит естественно в речи, но не является нейтральной письменной формой.", {
+            options: ["Do you want to grab a coffee?", "Do you wanna grab a coffee?", "Do you grab a coffee?", "Will you grab a coffee?"],
+            slang: { casual: "Wanna grab a coffee?", neutral: "Do you want to grab a coffee?", note: "Wanna — устная форма want to; в вежливом или формальном вопросе используем Do you want to…?", slangId: "wanna" }
+          }),
+          task("spoken-b2-transform", "B2", "sentence-transformation", "Перепиши нейтрально, сохранив смысл, с ключевым словом GOING TO: Gonna be late, sorry.", "I'm going to be late, sorry.", "Gonna — разговорная форма going to; в нейтральной записи пишем полностью I'm going to be late. Извинение — отдельная фраза в конце.", "Опущенное подлежащее и gonna допустимы в переписке с друзьями, но не в деловом письме.", {
+            keyword: "GOING TO",
+            slang: { casual: "Gonna be late, sorry!", neutral: "I'm going to be late, sorry.", note: "Опущенное подлежащее и gonna — разговорная переписка. В деловом письме пиши полные формы.", slangId: "gonna" }
+          }),
+          task("spoken-b2-choice", "B2", "multiple-choice", "Ты случайно отправил коллеге не тот файл. Какое нейтральное извинение подходит лучше всего?", "I'm sorry, it was my mistake.", "Нейтральная формула извинения — I'm sorry, it was my mistake. My bad звучит легкомысленно для рабочей ситуации.", "Разговорная реакция выглядит естественно, но в деловом контексте может показаться небрежной.", {
+            options: ["Oops, my bad!", "I'm sorry, it was my mistake.", "No biggie.", "Whatever."],
+            slang: { casual: "Oops, my bad!", neutral: "Oops, I'm sorry. That was my mistake.", note: "My bad — дружеское «моя вина». Для коллеги по работе лучше нейтральная формула.", slangId: "my-bad" }
+          }),
+          task("spoken-b2-gap", "B2", "gap-filling", "Замени kinda нейтральным вариантом: The film was ___ boring, but the ending was good.", "a bit", "Kinda — разговорная форма kind of. В нейтральной речи и письме подойдут a bit, rather, somewhat, slightly.", "Kinda уместна в живом разговоре, но в эссе смягчение лучше передать через a bit или rather.", {
+            answers: ["a bit", "rather", "somewhat", "a little", "slightly"],
+            slang: { casual: "The film was kinda boring, but the ending was good.", neutral: "The film was a bit boring, but the ending was good.", note: "Kinda уместна в живом разговоре; в отчёте или эссе выбирай a bit или rather.", slangId: "kinda" }
+          })
+        ]),
+        slangOnly: true
+      },
       topic("reading-library", "Reading: short texts", "reading", [
         task("reading-b1-main", "B1", "multiple-choice", "Why has the new library become useful to local residents?", "It gives residents more space to meet and study.", "В тексте сказано: study rooms, café и бесплатные занятия; люди приходят читать, работать за компьютером и встречать соседей.", "Не выбирайте вариант, который звучит логично, но в тексте не упоминается.", { passage: READING_LIBRARY, options: ["It gives residents more space to meet and study.", "It replaces every book with an online course.", "It is only open to university students."] }),
         task("reading-b1plus-detail", "B1+", "multiple-choice", "What was the residents' main worry when the post office closed?", "that the building would remain empty", "В первом предложении текста: люди боялись, что здание останется пустым.", "Тревога жителей — не о цене или закрытии кафе, а о судьбе здания.", { passage: READING_LIBRARY, options: ["that the building would remain empty", "that the library would be too expensive", "that the café would close", "that the classes would be cancelled"] }),

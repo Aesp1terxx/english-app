@@ -793,13 +793,24 @@ $("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").fo
 function vLearn(){if(S.subview==="notes")vNotes();else if(S.subview==="slang")vSlang();else vFile()}
 function slangOn(){return !!(S.slang&&S.slang.enabled)}
 function setSlang(on){S.slang={enabled:!!on,updatedAt:Date.now()};save();show()}
+window.openSlangEntry=function(id){
+  if(!slangOn())return;
+  navigateSection("learn","slang");
+  const target=document.getElementById("slang-"+id);
+  if(!target)return;
+  let d=target.closest("details");
+  while(d){d.open=true;d=d.parentElement?d.parentElement.closest("details"):null}
+  target.scrollIntoView({behavior:"smooth",block:"center"});
+};
+
 function slangBanner(){
   if(!slangOn())return"";
   return `<section class="c slang-plaque" role="note"><div><b>Slang Mode включён</b><div class="m">Разговорные варианты и пояснения, где они уместны</div></div><button data-section="learn" data-subview="slang">Learn Slang</button></section>`;
 }
 const SLANG_REG={"casual":"разговорно","informal":"неформально","very-informal":"очень неформально"};
 function slangEntryCard(e){
-  return `<article class="c"><div class="row"><b>${esc(e.phrase)}</b><span class="pill">${esc(SLANG_REG[e.register]||e.register)}</span>${e.region!=="all"?`<span class="pill">${e.region==="us"?"American":"British"}</span>`:""}</div>
+  return `<article class="c" id="slang-${esc(e.id)}"><div class="row"><b>${esc(e.phrase)}</b>
+<span class="pill">${esc(SLANG_REG[e.register]||e.register)}</span>${e.region!=="all"?`<span class="pill">${e.region==="us"?"American":"British"}</span>`:""}</div>
   <div class="slang-compare">
     <div><div class="m">Нейтрально</div>${esc(e.neutral)}</div>
     <div><div class="m">Разговорно</div>${esc(e.phrase)}</div>
@@ -828,9 +839,10 @@ function vPractice(){
     state:S.practice,
     category:PRACTICE_VIEW_CATEGORIES[S.subview]||"grammar",
     mode:S.subview==="error-review"?"errors":"practice",
+    isSlangEnabled:slangOn,
     onSave(state){S.practice=PracticeEngine.normalizeState(state);save()}
   });
-}
+}        
 function vVocabulary(){cardsUi.mode=S.subview==="my-vocabulary"?"list":"study";if(S.subview==="srs")vReview();else vCards()}
 
 function vErrorReview(){
