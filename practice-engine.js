@@ -410,7 +410,7 @@
       return `<h3>Твой текст</h3><div class="out">${escapeHtml(active.draft)}</div>
         <h3>Образец ответа</h3><div class="out">${escapeHtml(question.answer)}</div>
         <h3>Чек-лист</h3><ul>${question.checklist.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
-        <div class="row"><button class="p" type="button" data-pe-self="1">Чек-лист выполнен</button><button type="button" data-pe-self="0">Нужно доработать</button></div>`;
+        <div class="row"><button class="p" type="button" data-pe-self="1">Чек-лист выполнен</button><button type="button" data-pe-self="0">Нужно доработать</button></div><div class="row"><button type="button" data-pe-ai="1">Разобрать с ИИ</button></div><div id="pe-ai-output" class="out" role="status" aria-live="polite" hidden></div>`;
     }
     return `<form data-pe-form><textarea id="pe-answer" rows="6" required aria-label="Твой текст" placeholder="Напиши свой вариант"></textarea><button class="p pe-submit" type="submit">Сравнить с образцом</button></form>`;
   }
@@ -552,6 +552,25 @@
   }
 
   function handleClick(event) {
+    async function requestWritingFeedback() {
+  const question = active && active.question;
+  if (!question || !active.root || !window.AIAdapter) return;
+  const output = active.root.querySelector("#pe-ai-output");
+  if (!output) return;
+
+  output.hidden = false;
+  output.textContent = "Думаю…";
+
+  const prompt =
+    "Оцени письменный ответ уровня " + question.level + " (English). Задание: " + question.prompt +
+    "\nЧек-лист: " + question.checklist.join("; ") +
+    "\nТекст ученика:\n" + (active.draft || "") +
+    "\nДай: оценку по каждому пункту чек-листа, 3 конкретные правки и один улучшенный абзац. Объяснения на русском.";
+
+  const result = await window.AIAdapter.complete(prompt);
+  if (output.isConnected) output.textContent = result.text;
+}
+
     const choice = event.target.closest("[data-pe-choice]");
     if (choice) {
       submitAnswer(choice.dataset.peChoice);
@@ -574,7 +593,12 @@
       if (typeof window.navigateSection === "function") window.navigateSection("practice", target === "all" ? "mixed" : target);
       return;
     }
-    const button = event.target.closest("[data-pe-action]");
+    const aiButton = event.target.closest("[data-pe-ai]");
+if (aiButton) {
+  requestWritingFeedback();
+  return;
+}
+const button = event.target.closest("[data-pe-action]");
     if (!button) return;
     switch (button.dataset.peAction) {
       case "next":

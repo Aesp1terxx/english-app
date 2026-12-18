@@ -207,27 +207,46 @@ async deleteMissingRecords(table, keepIds) {
   this.checkTable(table);
 
   const user = await this.getUser();
+  if (!user) throw new Error("You must be signed in.");
 
-  if (!user) {
-    throw new Error("You must be signed in.");
+  const keep = new Set((keepIds || []).map(String));
+  const stale = [];
+  const pageSize = 1000;
+  let offset = 0;
+
+  while (true) {
+    const { data, error } = await this.getClient()
+      .from(table)
+      .select("legacy_id")
+      .eq("user_id", user.id)
+      .order("legacy_id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) throw error;
+    if (!Array.isArray(data)) {
+      throw new Error("Incomplete ID list for " + table + ".");
+    }
+
+    for (const row of data) {
+      const id = String(row.legacy_id);
+      if (!keep.has(id)) stale.push(id);
+    }
+
+    if (data.length < pageSize) break;
+    offset += pageSize;
   }
 
-  let query = this.getClient()
-    .from(table)
-    .delete()
-    .eq("user_id", user.id);
+  const CHUNK = 100;
+  for (let i = 0; i < stale.length; i += CHUNK) {
+    const chunk = stale.slice(i, i + CHUNK);
+    const { error } = await this.getClient()
+      .from(table)
+      .delete()
+      .eq("user_id", user.id)
+      .in("legacy_id", chunk);
 
-  if (keepIds.length > 0) {
-    query = query.not(
-      "legacy_id",
-      "in",
-      `(${keepIds.map(id => `"${String(id)}"`).join(",")})`
-    );
+    if (error) throw error;
   }
-
-  const { error } = await query;
-
-  if (error) throw error;
 },
 
     async getSettings() {

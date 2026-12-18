@@ -96,6 +96,23 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 @media(max-width:980px) and (min-width:721px){#sidebar{width:220px}.app-main{margin-left:220px;padding:20px}.dashboard-grid{grid-template-columns:1fr}}
 @media(max-width:720px){#sidebar{width:min(300px,86vw);transform:translateX(-105%);transition:transform .2s ease;box-shadow:none}.menu-open #sidebar{transform:translateX(0);box-shadow:0 0 40px rgba(0,0,0,.2)}#drawer-shade{position:fixed;inset:0;z-index:19;background:rgba(20,22,18,.35)}.menu-open #drawer-shade{display:block}.app-main{margin:0;padding:12px 14px 28px}.app-topbar{margin-bottom:14px}.app-topbar h1{font-size:21px}.app-topbar p{font-size:12px}#menu-toggle{display:inline-block}.dashboard-grid{grid-template-columns:1fr}.dashboard-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{padding:18px}.hero h2{font-size:21px}.review-ratings{gap:5px}.review-ratings button{font-size:13px}.pe-grid{grid-template-columns:1fr}.pe-controls{grid-template-columns:1fr}.pe-intro{align-items:flex-start}.pe-prompt{font-size:17px}.pe-options button{min-height:56px}}
 @media(max-width:390px){.app-main{padding:10px}.app-topbar{gap:8px}.dashboard-actions{grid-template-columns:1fr}.analytics-line{grid-template-columns:minmax(75px,1fr) minmax(65px,1.2fr) auto;gap:6px;font-size:13px}}
+#save-status{max-width:1180px;margin:0 auto 10px;font-size:12px;color:var(--mute)}
+#save-status[data-state="ok"]{color:#4f8d62}
+#save-status[data-state="pending"]{color:#9a7a2c}
+#save-status[data-state="err"]{color:#b65b50}
+#storage-banner{max-width:1180px;margin:0 auto 12px;border-color:#b65b50;background:color-mix(in srgb,#b65b50 12%,var(--card))}
+.empty-state{text-align:left}
+.empty-state h3{margin:0 0 6px;font-size:17px}
+.hotkeys-hint{font-size:12px}
+#bottom-nav{display:none}
+@media(max-width:720px){
+#sidebar,#drawer-shade,#menu-toggle{display:none!important}
+.app-main{margin-left:0!important;padding:12px 12px calc(96px + env(safe-area-inset-bottom,0px))!important}
+#bottom-nav{display:flex;position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:25;gap:2px;justify-content:space-between;padding:4px;overflow-x:auto;background:color-mix(in srgb,var(--card) calc(var(--op)*100%),transparent);backdrop-filter:blur(var(--bl,0px));-webkit-backdrop-filter:blur(var(--bl,0px));border:1px solid var(--line);border-radius:22px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+#bottom-nav button{flex:1 0 auto;min-width:50px;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px 2px;border:0;border-radius:16px;background:transparent;font-size:11px;line-height:1.1}
+#bottom-nav button .nav-icon{width:auto;font-size:17px}
+#bottom-nav button.on{background:var(--acc);color:var(--ai,#1f261d);font-weight:650}
+}
 </style></head><body>
 <div id="auth-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:#f5f1e9; align-items:center; justify-content:center; padding:20px;">
   <div class="c" style="width:100%; max-width:380px; padding:28px;">
@@ -120,16 +137,17 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
   <nav id="nav" aria-label="Основные разделы"></nav>
   <div class="sidebar-footer">B2 · Personal learning space</div>
 </aside>
-<div id="drawer-shade"></div>
 <div class="app-main">
   <header class="app-topbar">
-    <button id="menu-toggle" class="icon-button" aria-label="Открыть меню" aria-expanded="false">☰</button>
     <div class="app-topbar-copy"><h1 id="section-title">Dashboard</h1><p id="section-description"></p></div>
     <button id="gear" class="icon-button" aria-label="Настройки и оформление">⚙</button>
   </header>
-  <div id="connection-status" class="c m" role="status" aria-live="polite" hidden></div>
+  <div id="storage-banner" class="c" role="alert" hidden><b>Не удалось сохранить данные на устройстве.</b> Закончилось место в хранилище браузера. Экспортируй копию в Settings и освободи место. Пока изменения остаются только в текущей сессии.</div>
+<div id="save-status" role="status" aria-live="polite" data-state="local">Сохранено на устройстве</div>
+<div id="connection-status" class="c m" role="status" aria-live="polite" hidden></div>
   <div id="section-nav" aria-label="Подразделы"></div>
   <main id="v"></main>
+  <nav id="bottom-nav" aria-label="Нижняя навигация"></nav>
 </div>
 </div>
 <div id="theme" class="c" hidden>
@@ -165,19 +183,10 @@ const LEGACY_ROUTES=Object.assign(Object.create(null),{today:["dashboard",null],
 const SW=[["because",["since","as","given that","due to (+noun)"],"Since it was late, we left."],["I think",["In my opinion","As far as I’m concerned","I’d say","It seems to me that"],"In my opinion, it’s too risky."],["but",["however","although","even though","whereas","yet"],"Although it was cheap, I didn’t buy it."],["very",["extremely","incredibly","really (+adj)","pretty"],"The film was incredibly boring."],["good",["great","excellent","impressive","worthwhile","decent"],"It was a really worthwhile trip."],["bad",["awful","terrible","disappointing","poor"],"The service was disappointing."],["a lot of",["plenty of","loads of","a great deal of","numerous (+plural)"],"There’s plenty of time."],["and then",["after that","afterwards","eventually","the next thing I knew"],"Eventually, we found a taxi."],["I don’t know",["I’m not sure","I have no idea","It’s hard to say","I haven’t made up my mind"],"It’s hard to say, to be honest."],["interesting",["fascinating","thought-provoking","engaging","intriguing"],"It was a fascinating story."]];
 const LINK=["On the one hand… on the other hand","As a result","For instance","To be honest","What I mean is","That said","In addition","Mind you","As far as I can tell","The main reason is that","Having said that","Come to think of it"];
 const TOP=["A time you changed your mind","Your ideal weekend","Technology: help or harm?","A difficult decision","Living in a city vs. a village","A skill you’d like to learn","A memorable trip","Social media and teenagers"];
-const UN=[["Unit 1 · Present tenses, questions",["Stative verbs (know, want, belong) rarely take -ing","Subject vs. object questions: Who called you? / Who did you call?"],["get on with","keep in touch","be into","have in common","outgoing","reliable","as a matter of fact","it depends","to be honest","by the way"]],
-["Unit 2 · Past simple, past continuous, used to",["used to ≠ be used to + -ing","Past continuous = background; past simple = main events"],["turn out","come across","at first","meanwhile","eventually","all of a sudden","as soon as","in the end","lose track of time","looking back"]],
-["Unit 3 · Present perfect",["for/since; just/already/yet; been vs. gone","Present perfect simple vs. continuous: result vs. activity"],["so far","recently","ever","lately","up to now","make progress","catch up","fed up with","get used to","give up"]],
-["Unit 4 · Future forms",["will (decision, prediction) vs. going to (plan) vs. Present Continuous (arrangement)","After when/as soon as/until: present, not will"],["be about to","looking forward to","in the long run","sooner or later","work out","set up","apply for","carry out","turn down","put off"]],
-["Unit 5 · Modals",["must/have to/should: obligation vs. advice","can’t have + V3 (deduction); needn’t vs. mustn’t"],["definitely","presumably","it’s bound to","no way","I doubt it","it’s possible that","by all means","if I were you","you’d better","you might as well"]],
-["Unit 6 · Comparatives, quantifiers",["the more… the better; as… as; far/slightly + comparative","few/a few, little/a little; much/many with uncountables"],["by far","twice as","hardly any","a great deal of","plenty of","slightly","considerably","compared to","in contrast","whereas"]],
-["Unit 7 · Conditionals",["Type 2: If I were… (not was) + would","Type 3 and mixed; unless = if… not"],["provided that","as long as","in case","otherwise","suppose","what if","wish I had","if only","it’s about time","I’d rather"]],
-["Unit 8 · Passive",["Passive: be + V3 in all tenses; by only when the doer matters","have something done; it is said that…"],["be supposed to","be known as","be made of / from","get fired","take place","be in charge of","be responsible for","go on","carry on","come up with"]],
-["Unit 9 · Reported speech",["Backshift: am → was, will → would; say vs. tell + object","Reported questions: no inversion"],["point out","admit","promise","warn","suggest + -ing","insist on","deny","refuse","complain about","apologize for"]],
-["Unit 10 · Relative clauses, wish",["who/which/that; defining vs. non-defining (commas)","I wish + Past simple (present), + Past perfect (regret)"],["whose","whereabouts","in which","the reason why","regret","bear in mind","make a difference","take into account","on the whole","all in all"]]];
-let S={cards:[],errors:[],notes:[],practice:{},theme:"bento",tab:"dashboard"},ref=null,tmr,ses=null,activeUser=null;
+const SCHEMA_VERSION = 2;
+let S={schemaVersion:1,cards:[],errors:[],notes:[],practice:{},theme:"bento",tab:"dashboard"},ref=null,tmr,ses=null,activeUser=null;
 const $=s=>document.querySelector(s),themePanel=document.getElementById("theme"),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
-try{const l=localStorage.getItem("eng");if(l)S={...S,...JSON.parse(l)}}catch(e){}
+try{const l=localStorage.getItem("eng");if(l){const stored=JSON.parse(l);S={...S,...stored,schemaVersion:Number(stored.schemaVersion)||1}}}catch(e){}
 function isValidTab(tab){return typeof tab==="string"&&TABS.some(([key])=>key===tab)}
 function normalizeTab(){
   const legacy=typeof S.tab==="string"?LEGACY_ROUTES[S.tab]:null;
@@ -190,6 +199,8 @@ function normalizeTab(){
 }
 normalizeTab();
 let cloudSyncTimer = null;
+let storageError = false;
+let cloudDirty = false;
 let cloudSyncReady = false;
 let cloudSnapshotReady = false;
 let cloudSyncRunning = false;
@@ -343,7 +354,8 @@ function migrateAppSrsState() {
   S.cards = S.cards.map(migrateCardSrs);
   S.srs = normalizeSrsState(S.srs);
   S.practice = PracticeEngine.normalizeState(S.practice);
-  S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
+    S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
+  S.schemaVersion = SCHEMA_VERSION;
 }
 
 migrateAppSrsState();
@@ -413,9 +425,13 @@ function mergeRecords(localRecords, cloudRows, table) {
 function saveLocalState() {
   try {
     localStorage.setItem("eng", JSON.stringify(S));
+    storageError = false;
   } catch (error) {
+    storageError = true;
     console.error("Local save error:", error);
   }
+  showStorageBanner(storageError);
+  refreshSaveStatus();
 }
 
 function save() {
@@ -423,6 +439,8 @@ function save() {
 
   if (!cloudSyncReady) return;
 
+  cloudDirty = true;
+  refreshSaveStatus();
   clearTimeout(cloudSyncTimer);
   cloudSyncTimer = setTimeout(syncToCloud, 1000);
 }
@@ -442,6 +460,7 @@ if (cloudSyncRunning) {
 }
 
   cloudSyncRunning = true;
+  cloudDirty = false;
 
   try {
     const store = window.supabaseStore;
@@ -491,9 +510,9 @@ if (cloudSyncPending) {
   if (S.tab === "vocabulary"&&S.subview!=="srs") renderCardsContent();
 const reviewSyncMessage=$("#review-sync-error");
 if(reviewSyncMessage)reviewSyncMessage.hidden=!cloudSyncError;
-  }
-function theme(){const r=document.documentElement;r.dataset.theme=S.theme==="bento"?"":S.theme;let w="";try{w=localStorage.getItem("eng-wall")||""}catch(e){}document.body.style.backgroundImage=S.theme==="wall"&&w?w:(S.theme==="sage"?"linear-gradient(160deg,#8da086,#5f7358)":"")}
-async function ask(p,box){box.textContent="Думаю…";try{const r=await AIAdapter.complete(p+"\nОтвечай по-русски, кратко, примеры на английском.");box.textContent=r.text;return r.ok?r.text:null}catch(e){box.textContent="Не получилось: "+(e.message||"ошибка");return null}}
+refreshSaveStatus();
+}
+async function ask(p,box){box.textContent="Думаю…";try{const r=await AIAdapter.complete(p+"\nОтвечай по-русски, кратко, примеры на английском.");box.textContent=r.text;return r.ok?r.text:null}catch(e){box.textContent="ИИ-помощник сейчас недоступен. Остальные разделы работают без него.";return null}}
 let cardsUi={query:"",filter:"all",mode:"study",deck:null,index:0,flipped:false,reviewedIds:[]};
 let reviewUi={flipped:false};
 function cardTextKey(value){return String(value??"").trim().replace(/\s+/g," ").toLowerCase()}
@@ -593,7 +612,10 @@ function reviewCardMarkup(card,actionName,flipped,progress){
   <div class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0} · Ошибок: ${Number(card.lapses)||0}</div>`;
 }
 function nav(){
+  const shortLabels={dashboard:"Главная",learn:"Учить",practice:"Практика",vocabulary:"Слова",progress:"Прогресс",coach:"Coach",settings:"Настр."};
   $("#nav").innerHTML=TABS.map(([key,label,icon])=>`<button class="${S.tab===key?"on":""}" data-k="${key}" ${S.tab===key?'aria-current="page"':""}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></button>`).join("");
+  const bottom=$("#bottom-nav");
+  if(bottom)bottom.innerHTML=TABS.map(([key,label,icon])=>`<button class="${S.tab===key?"on":""}" data-k="${key}" aria-label="${label}" ${S.tab===key?'aria-current="page"':""}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${shortLabels[key]}</span></button>`).join("");
 }
 function renderSectionHeader(){
   const section=TABS.find(([key])=>key===S.tab),info=SECTION_INFO[S.tab];
@@ -608,8 +630,7 @@ function navigateSection(section,subview){
   S.subview=views.some(([key])=>key===subview)?subview:(DEFAULT_VIEWS[section]||"");
   if(["learn","practice","vocabulary","coach"].includes(section))S.lastActivity={tab:section,subview:S.subview,updatedAt:Date.now()};
   reviewUi.flipped=false;
-  document.body.classList.remove("menu-open");
-  $("#menu-toggle").setAttribute("aria-expanded","false");
+  PRE=false;
   save();
   show();
 }
@@ -634,6 +655,7 @@ function handleSectionNavigation(event){
 document.addEventListener("click",handleSectionNavigation);
 let rv=null;
 function vDashboard(){
+  if(PRE)return vPre();
   const counts=reviewCounts(),stats=reviewStats(),learned=S.cards.filter(card=>Number(card.ivl)>=21).length,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,3),practiceMistakes=PracticeEngine.getMistakes(S.practice).length;
   const hour=new Date().getHours(),greeting=hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
   const name=activeUser&&activeUser.email?activeUser.email.split("@")[0]:"";
@@ -642,7 +664,7 @@ function vDashboard(){
   const lastSection=TABS.find(([key])=>key===last.tab);
   const lastView=(SECTION_INFO[last.tab].views||[]).find(([key])=>key===last.subview);
   const lastLabel=lastSection?lastSection[1]+(lastView?" · "+lastView[1]:""):"Grammar";
-  $("#v").innerHTML=`<section class="c hero"><div class="pill">YOUR B2 LEARNING SPACE</div><h2>${greeting}${name?", "+esc(name):""}!</h2><p class="m">Небольшие регулярные занятия помогут увереннее пользоваться английским. Вот твой план на сегодня.</p><div class="row">${sectionButton(last.tab,last.subview,"Продолжить: "+esc(lastLabel),"p")} ${sectionButton("practice","mixed","Начать Mixed Practice")}</div></section>
+  $("#v").innerHTML=`<section class="c hero"><div class="pill">YOUR B2 LEARNING SPACE</div><h2>${greeting}${name?", "+esc(name):""}!</h2><p class="m">Небольшие регулярные занятия помогут увереннее пользоваться английским. Вот твой план на сегодня.</p><div class="row">${sectionButton(last.tab,last.subview,"Продолжить: "+esc(lastLabel),"p")} ${sectionButton("practice","mixed","Начать Mixed Practice")} <button type="button" id="pre-lesson">Перед уроком (15 мин)</button></div></section>
   <div class="dashboard-grid">
     <section class="c"><h2>План на сегодня</h2><div class="dashboard-list">
       <div class="dashboard-item"><span><b>Повторить карточки</b><br><span class="m">${counts.due} просрочено · ${counts.newCards} новых в дневном лимите</span></span>${sectionButton("vocabulary","srs","Открыть")}</div>
@@ -654,14 +676,15 @@ function vDashboard(){
       <div class="metric"><div class="m">К повторению</div><div class="big">${counts.due}</div></div>
       <div class="metric"><div class="m">Успех</div><div class="big">${stats.successRate}%</div></div>
     </div><p class="m">Изучено карточек: ${learned} из ${S.cards.length} · серия: ${stats.streak} дн.</p><div class="bar" role="progressbar" aria-label="Прогресс словаря" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><i style="width:${progress}%"></i></div><div class="row">${sectionButton("progress","overview","Подробный прогресс")}</div></section>
-    <section class="c"><h2>Рекомендации</h2>${top.length?top.map(error=>`<div class="dashboard-item"><span><b>${esc(error.w)}</b><br><span class="m">Повторялось ${Number(error.n)||1} раз · ${esc(error.r)}</span></span></div>`).join(""):'<p class="m">Пока нет сохранённых ошибок. Ошибочные ответы из практики появятся в Error Review.</p>'}<div class="row">${top.length?sectionButton("practice","inbox","Старые ошибки"):""}${practiceMistakes?sectionButton("practice","error-review","Повторить ошибки ("+practiceMistakes+")"):sectionButton("practice","grammar","Начать практику")}</div></section>
+    <section class="c"><h2>Рекомендации</h2>${top.length?top.map(error=>`<div class="dashboard-item"><span><b>${esc(error.w)}</b><br><span class="m">Повторялось ${Number(error.n)||1} раз · ${esc(error.r)}</span></span></div>`).join(""):emptyState("Ошибок пока нет","Ошибки из практики и Inbox появятся здесь. Начни с короткого упражнения.",[["practice","grammar","Начать практику","p"]])}<div class="row">${top.length?sectionButton("practice","inbox","Старые ошибки"):""}${practiceMistakes?sectionButton("practice","error-review","Повторить ошибки ("+practiceMistakes+")"):sectionButton("practice","grammar","Начать практику")}</div></section>
     <section class="c"><h2>Быстрый старт</h2><div class="dashboard-actions">${sectionButton("practice","reading","Reading")}${sectionButton("practice","writing","Writing")}${sectionButton("practice","listening","Listening")}${sectionButton("coach","","AI Coach")}</div></section>
   </div>`;
 }
 function vReview(){
   const session=ensureReviewSession(),entries=reviewSessionEntries(session),total=session.dueIds.length+session.newIds.length,done=session.completedIds.length;
   const content=$("#v"),stats=reviewStats();
-  let html=`<p id="review-sync-error" class="m" role="alert" ${cloudSyncError?"":"hidden"}>Изменения сохранены на устройстве, но пока не синхронизированы.</p><div class="c"><h2>Daily Review</h2><div class="row"><span class="pill">К повторению: ${session.dueIds.length}</span><span class="pill">Новые: ${session.newIds.length}</span></div><label>Новых карточек в день<input id="daily-new-limit" type="number" min="0" max="100" step="1" value="${S.srs.dailyNewLimit}"></label><p class="m">Изменение лимита применяется к следующей очереди.</p></div>`;
+  let html=`<p id="review-sync-error" class="m" role="alert" ${cloudSyncError?"":"hidden"}>Изменения сохранены на устройстве, но пока не синхронизированы.</p><div class="c"><h2>Daily Review</h2><div class="row"><span class="pill">К повторению: ${session.dueIds.length}</span><span class="pill">Новые: ${session.newIds.length}</span></div><label>Новых карточек в день<input id="daily-new-limit" type="number" min="0" max="100" step="1" value="${S.srs.dailyNewLimit}"></label><p class="m">Изменение лимита применяется к следующей очереди.</p><p class="m hotkeys-hint">Клавиши: Space — открыть ответ · 1–4 — оценка</p>
+</div>`;
   if(!total){
     html+=`<div class="c"><h2>Очередь завершена</h2><p>Сегодня новых и ожидающих повторения карточек нет.</p><div class="m">Повторено сегодня: ${stats.today} · Успех: ${stats.successRate}% · Серия: ${stats.streak} дн.</div></div>`;
   }else if(!session.startedAt){
@@ -694,8 +717,8 @@ function renderCardsContent(){
   const content=$("#cards-content");if(!content)return;
   const all=S.cards,entries=filteredCardEntries(),deck=cardsUi.deck||[],learned=all.filter(card=>card&&Number(card.ivl)>=21).length,completion=all.length?Math.round(learned/all.length*100):0;
   let html=cloudSyncError?'<p class="m" role="alert">Не удалось синхронизировать изменения. Они сохранены на устройстве; повторите позже.</p>':"";
-  html+=`<div class="m">Изучено: ${learned} из ${all.length}</div><div class="bar" role="progressbar" aria-label="Доля изученных карточек" aria-valuemin="0" aria-valuemax="${all.length||1}" aria-valuenow="${learned}"><i style="width:${completion}%"></i></div>`;
-  if(!all.length){content.innerHTML=html+'<div class="c"><p>Пока нет карточек. Добавь их через Notes, English File или Inbox.</p></div>';return}
+  html+=`<div class="m">Изучено: ${learned} из ${all.length}</div><div class="bar" role="progressbar" aria-label="Доля изученных карточек" aria-valuemin="0" aria-valuemax="${all.length||1}" ariavaluenow="${learned}"><i style="width:${completion}%"></i></div>`;
+  if(!all.length){content.innerHTML=html+emptyState("Карточек пока нет","Добавь слова из Notes, разбери English File или вставь выжимку в Inbox. Карточки появятся здесь.",[["learn","course","English File"],["learn","notes","My Notes"],["practice","inbox","Inbox"]]);return}
   if(!entries.length){content.innerHTML=html+'<div class="c"><p>Поиск или фильтр не нашли карточек.</p></div>';return}
   if(cardsUi.mode==="list"){
     html+=`<p class="m">Найдено карточек: ${entries.length}</p><div class="cards-list">${entries.map(({card,index})=>`<article class="c"><div class="row"><span class="pill">${esc(cardStatus(card))}</span><span class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0}</span></div><h3>${esc(card.f||"Без вопроса")}</h3><details><summary>Показать ответ</summary><div class="out">${esc(card.b||"Без ответа")}</div></details><div class="row"><button class="p" data-card-action="study-index" data-card-index="${index}">Изучать</button></div></article>`).join("")}</div>`;
@@ -728,7 +751,8 @@ function handleCardsAction(event){
 function vCards(){
   if(!Array.isArray(S.cards)){$("#v").innerHTML='<div class="c"><h2>Карточки</h2><p class="m" role="alert">Не удалось загрузить список карточек.</p></div>';return}
   cardsUi.reviewedIds=[];refreshCardsDeck(true);
-  $("#v").innerHTML=`<div class="c"><h2>Карточки</h2><p class="m">Сначала вспомни ответ, затем открой карточку и выбери оценку. Новые и ожидающие повторения выделены отдельно в Daily Review.</p><div class="cards-controls"><label>Поиск<input id="cards-search" type="search" value="${esc(cardsUi.query)}" placeholder="Слово или перевод"></label><label>Фильтр<select id="cards-filter"><option value="all">Все карточки</option><option value="new">Новые</option><option value="due">К повторению</option><option value="learned">Изученные</option><option value="upcoming">В очереди</option></select></label></div><div class="row" id="cards-modes"><button data-cards-mode="study">Изучение</button><button data-cards-mode="list">Все карточки</button></div><div id="cards-content" aria-live="polite"></div></div>`;
+  $("#v").innerHTML=`<div class="c"><h2>Карточки</h2><p class="m">Сначала вспомни ответ, затем открой карточку и выбери оценку. Новые и ожидающие повторения выделены отдельно в Daily Review.</p><p class="m hotkeys-hint">Клавиши: Space — перевернуть · 1 Again · 2 Hard · 3 Good · 4 Easy</p>
+<div class="cards-controls"><label>Поиск<input id="cards-search" type="search" value="${esc(cardsUi.query)}" placeholder="Слово или перевод"></label><label>Фильтр<select id="cards-filter"><option value="all">Все карточки</option><option value="new">Новые</option><option value="due">К повторению</option><option value="learned">Изученные</option><option value="upcoming">В очереди</option></select></label></div><div class="row" id="cards-modes"><button data-cards-mode="study">Изучение</button><button data-cards-mode="list">Все карточки</button></div><div id="cards-content" aria-live="polite"></div></div>`;
   $("#cards-search").value=cardsUi.query;$("#cards-filter").value=cardsUi.filter;
   $("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(button=>{button.setAttribute("aria-pressed",String(button.dataset.cardsMode===cardsUi.mode));if(button.dataset.cardsMode===cardsUi.mode)button.classList.add("p")});
   $("#cards-search").oninput=event=>{cardsUi.query=event.target.value;cardsUi.reviewedIds=[];refreshCardsDeck(true);renderCardsContent()};
@@ -738,7 +762,7 @@ function vCards(){
 }
 function vNotes(){$("#v").innerHTML=`<div class="c"><h2>Заметка / текст</h2><textarea id="nt" rows="6" placeholder="Вставь правило или пиши стилусом (Samsung переведёт рукопись в текст). Выдели кусок и нажми кнопку."></textarea>
 <div class="row"><button class="p" id="ai">Спросить ИИ</button><button class="s" id="tc">В карточки</button><button id="sn">Сохранить заметку</button></div><div id="ao" class="out" hidden></div></div>
-<div class="c"><h2>Мои заметки</h2>${S.notes.map(n=>`<details><summary>${esc(n.t.slice(0,50))}</summary><div style="white-space:pre-wrap">${esc(n.t)}</div><button data-d="${n.id}">Удалить</button></details>`).join("")||'<div class="m">Пока нет заметок.</div>'}</div>`;
+<div class="c"><h2>Мои заметки</h2>${S.notes.map(n=>`<details><summary>${esc(n.t.slice(0,50))}</summary><div style="white-space:pre-wrap">${esc(n.t)}</div><button data-d="${n.id}">Удалить</button></details>`).join("")||emptyState("Заметок пока нет","Вставь правило в поле выше и сохрани. Удобно сохранять то, что разбираешь на уроке.",[["learn","course","Открыть English File"]])}</div>`;
 const sel=()=>{const t=$("#nt");return t.value.slice(t.selectionStart,t.selectionEnd).trim()||t.value.trim()};
 $("#ai").onclick=()=>{const s=sel();if(!s)return;$("#ao").hidden=false;ask(`Я учу английский (B1→B2). Объясни нюансы этого фрагмента, исключения и 2 примера:\n${s}`,$("#ao"))};
 $("#tc").onclick=async()=>{const s=sel();if(!s)return;$("#ao").hidden=false;const a=await ask(`Сделай ответ для карточки (максимум 2 строки: перевод/смысл + пример) для: ${s}`,$("#ao"));if(a){const added=addCard(s,a);$("#ao").textContent+=added?"\n✓ Добавлено в карточки":"\nТакая карточка уже есть"}};
@@ -754,8 +778,6 @@ $("#chk").onclick=()=>{const t=$("#sp").value.trim();if(!t)return;$("#so").hidde
 $("#mic").onclick=()=>{$("#so").hidden=false;$("#so").textContent="Диктовка пока недоступна. Пиши текстом или стилусом."};
 et()}
 function et(){const b=$("#et");if(!S.errors.length){b.innerHTML='<div class="m">Банк пуст. Добавь ошибки через Inbox.</div>';return}const e=S.errors[Math.floor(Math.random()*S.errors.length)];b.innerHTML=`<form id="legacy-error-form"><label for="legacy-error-answer">Исправь: <b>${esc(e.w)}</b></label><textarea id="legacy-error-answer" rows="2" required></textarea><div class="row"><button class="p" type="submit">Проверить</button><button id="nq" type="button">Другая ошибка</button></div></form><div id="legacy-error-feedback" class="out" role="status" hidden></div>`;$("#legacy-error-form").onsubmit=event=>{event.preventDefault();const answer=$("#legacy-error-answer").value.trim();if(!answer)return;const correct=PracticeEngine.gradeAnswer({answer:e.r},answer),feedback=$("#legacy-error-feedback");feedback.hidden=false;feedback.textContent=(correct?"Верно. ":"Не совсем. Правильный ответ: ")+e.r+(e.u?"\n"+e.u:"")};$("#nq").onclick=et}
-function vFile(){$("#v").innerHTML=`<div class="c"><h2>Oxford English File Intermediate Plus</h2><div class="m">Ориентир по темам B1+, названия модулей сверь с оглавлением своего учебника. Кнопка «ИИ» дополнит выжимку по твоему модулю.</div></div>`+UN.map((u,i)=>`<div class="c"><details><summary>${esc(u[0])}</summary><div style="margin-top:8px"><b>Освежить перед уроком</b><ul>${u[1].map(r=>`<li>${esc(r)}</li>`).join("")}</ul><b>Топ-10 для Speaking</b><div>${u[2].map(w=>`<span class="pill">${esc(w)}</span>`).join("")}</div><div class="row"><button data-u="${i}" class="p">В карточки</button><button data-a="${i}">ИИ: дополнить</button></div><div class="out" id="uo${i}" hidden></div></div></details></div>`).join("");
-$("#v").onclick=async e=>{const d=e.target.dataset;if(d.u!=null){let added=0,existing=0;UN[d.u][2].forEach(w=>{if(addCard(w,"Придумай предложение: "+UN[d.u][0]))added++;else existing++});e.target.textContent=existing?`Добавлено ${added}, уже было ${existing}`:"✓ Добавлено"}if(d.a!=null){const o=$("#uo"+d.a);o.hidden=false;ask(`Учебник Oxford English File Intermediate Plus, ${UN[d.a][0]}. Дай 3 исключения по грамматике и 10 разговорных конструкций B2 для speaking.`,o)}}}
 function vInbox(){$("#v").innerHTML=`<div class="c"><h2>Inbox</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
 $("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){if(addCard(p[0],p.slice(1).join("\n")))c++;else duplicateCards++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}${duplicateCards?`, повторов пропущено ${duplicateCards}`:""}.`;$("#ib").value=""}}
 function vLearn(){if(S.subview==="notes")vNotes();else if(S.subview==="slang")vSlang();else vFile()}
@@ -846,7 +868,8 @@ function vProgress(){
   progressOverview();
 }
 function vCoach(){
-  $("#v").innerHTML=`<div class="c hero"><div class="m">AI COACH</div><h2>What would you like to work on?</h2><p class="m">Попроси объяснить правило, разобрать ошибку или дать обратную связь по тексту. AI-ответы доступны в поддерживаемой среде приложения.</p><label for="coach-mode">Focus</label><select id="coach-mode"><option value="grammar">Explain grammar clearly</option><option value="vocabulary">Help me use new vocabulary</option><option value="writing">Give feedback on my writing</option><option value="plan">Make a short B2 study plan</option></select><label for="coach-prompt">Your question or text</label><textarea id="coach-prompt" rows="7" placeholder="Например: объясни разницу между used to и be used to..."></textarea><div class="row"><button class="p" id="coach-ask">Ask AI Coach</button></div><div id="coach-answer" class="out" hidden></div></div>`;
+  $("#v").innerHTML=`<div class="c hero"><div class="m">AI COACH</div><h2>What would you like to work on?</h2><p class="m">Попроси объяснить правило, разобрать ошибку или дать обратную связь по тексту. Если ИИ-провайдер ещё не подключён, ответ будет заглушкой с пояснением. Остальные разделы работают без него.
+</p><label for="coach-mode">Focus</label><select id="coach-mode"><option value="grammar">Explain grammar clearly</option><option value="vocabulary">Help me use new vocabulary</option><option value="writing">Give feedback on my writing</option><option value="plan">Make a short B2 study plan</option></select><label for="coach-prompt">Your question or text</label><textarea id="coach-prompt" rows="7" placeholder="Например: объясни разницу между used to и be used to..."></textarea><div class="row"><button class="p" id="coach-ask">Ask AI Coach</button></div><div id="coach-answer" class="out" hidden></div></div>`;
   $("#coach-ask").onclick=()=>{const prompt=$("#coach-prompt").value.trim(),answer=$("#coach-answer"),mode=$("#coach-mode").value;if(!prompt){answer.hidden=false;answer.textContent="Добавь вопрос или текст, чтобы начать.";return}answer.hidden=false;ask(`Ты персональный преподаватель английского уровня B2. Фокус: ${mode}. Дай конкретный и доброжелательный ответ на русском, примеры — на английском.\n\n${prompt}`,answer)};
 }
 function vSettings(){
@@ -854,18 +877,22 @@ function vSettings(){
   const on=slangOn();
   $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Account</h2><p class="m">Signed in as</p><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Sign out</button>':'<button class="p" id="show-sign-in">Sign in</button>'}<p id="account-status" class="m" role="status"></p></section>
   <section class="c"><h2>Slang Mode</h2><p class="m">Выключен по умолчанию. Когда включён, в Practice появляется плашка Learn Slang, а раздел Learn получает разговорный словарь с пояснениями. Формальные задания не меняются.</p><p><b>Статус:</b> ${on?"включён":"выключен"}</p><button id="slang-toggle" class="${on?"s":"p"}" aria-pressed="${on}">${on?"Выключить Slang Mode":"Включить Slang Mode"}</button></section>
-  <section class="c"><h2>Learning preferences</h2><p class="m">Дневной лимит новых слов настраивается в Spaced Repetition. Заметки, карточки и история хранятся в текущем профиле.</p><div class="row">${sectionButton("vocabulary","srs","Review settings")}${sectionButton("learn","notes","My Notes")}</div></section></div><section class="settings-theme-slot" id="settings-theme-slot"></section>`;
+  <section class="c"><h2>Данные и резервные копии</h2><p class="m">Копия содержит все данные приложения (ключ eng), фон (eng-wall) и прогресс Practice. Импорт заменяет текущие данные; перед заменой автоматически скачивается копия текущих.</p><div class="row"><button class="p" id="backup-export">Экспорт данных (JSON)</button><button id="backup-import-btn">Импорт данных</button><button id="mistakes-csv">Ошибки (CSV)</button></div><input type="file" id="backup-file" accept="application/json,.json" hidden><p id="backup-status" class="m" role="status" aria-live="polite"></p><p class="m" id="persist-status"></p></section>
+  <section class="c"><h2>Learning preferences</h2>`;
   $("#settings-theme-slot").append(themePanel);themePanel.hidden=false;
   const signOut=$("#sign-out");
   if(signOut)signOut.onclick=async()=>{const status=$("#account-status");try{await window.supabaseStore.signOut();activeUser=null;cloudSyncReady=false;cloudSnapshotReady=false;$("#auth-overlay").style.display="flex";$("#auth-message").textContent="Вы вышли. Локальные данные сохранены на устройстве.";}catch(error){if(status)status.textContent="Не удалось выйти: "+(error.message||"ошибка")}};
   const signIn=$("#show-sign-in");if(signIn)signIn.onclick=()=>{$("#auth-overlay").style.display="flex"};
   const slangBtn=$("#slang-toggle");if(slangBtn)slangBtn.onclick=()=>setSlang(!slangOn());
+const bExp=$("#backup-export");if(bExp)bExp.onclick=()=>exportBackup();
+const bImpBtn=$("#backup-import-btn");if(bImpBtn)bImpBtn.onclick=()=>$("#backup-file").click();
+const bFile=$("#backup-file");if(bFile)bFile.onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)importBackup(f)};
+const csvBtn=$("#mistakes-csv");if(csvBtn)csvBtn.onclick=()=>exportMistakesCsv();
+const ps=$("#persist-status");if(ps)ps.textContent=persistState==="granted"?"Хранилище браузера защищено от автоматической очистки.":"Браузер может очистить локальные данные при нехватке места. Регулярно экспортируй копию.";
 }
 $("#nav").onclick=e=>{const button=e.target.closest("[data-k]"),key=button&&button.dataset.k;if(isValidTab(key))navigateSection(key,DEFAULT_VIEWS[key]||"")};
+$("#bottom-nav").onclick=e=>{const k=e.target.closest("[data-k]")?.dataset.k;if(isValidTab(k))navigateSection(k,DEFAULT_VIEWS[k]||"")};
 $("#gear").onclick=()=>navigateSection("settings","");
-$("#menu-toggle").onclick=()=>{const open=!document.body.classList.contains("menu-open");document.body.classList.toggle("menu-open",open);$("#menu-toggle").setAttribute("aria-expanded",String(open))};
-$("#drawer-shade").onclick=()=>{document.body.classList.remove("menu-open");$("#menu-toggle").setAttribute("aria-expanded","false")};
-window.addEventListener("resize",()=>{if(window.innerWidth>720){document.body.classList.remove("menu-open");$("#menu-toggle").setAttribute("aria-expanded","false")}});
 $("#theme").onclick=e=>{const t=e.target.dataset.t;if(t){S.theme=t;save();theme()}};
 $("#grad").onclick=()=>{try{localStorage.setItem("eng-wall","linear-gradient(150deg,#c9d3bd,#e6d9bd)")}catch(e){}S.theme="wall";save();theme()};
 $("#wp").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{localStorage.setItem("eng-wall","url("+r.result+")")}catch(x){$("#sync").textContent="Картинка слишком большая, выбери поменьше."}S.theme="wall";save();theme()};r.readAsDataURL(f)};
@@ -892,7 +919,122 @@ const lesBody=(L,n)=>`<div class="m">Grammar: ${esc(L[2])} · Vocab: ${esc(L[3])
 function vh(e){const d=e.target.dataset;if(d.i!=null){const it=ITEMS[d.i],added=addCard(it[0],it[1]+(it[2]?"\n⚠ "+it[2]:"")+(it[3]?"\n💬 "+it[3]:""));e.target.textContent=added?"✓":"Уже есть";e.target.disabled=true}if(d.cur){S.cur=d.cur;save();vFile()}if(d.bk){PRE=false;show()}}
 function vFile(){ITEMS=[];const cur=S.cur||"4A",L=LES.find(l=>l[0]===cur);let h=`<div class="c"><h2>▶ Сейчас: ${cur} · ${esc(L[1])}</h2>${lesBody(L,1)}</div><div class="c"><h2>Апгрейд базовых слов</h2>${UPG.map(u=>itemH([u[0]+" →",u[1],u[2],""])).join("")}<div class="m">💬 Разговорное: gonna, wanna, gotta, kinda, dunno, lemme — только в речи; gonna to ✗.</div></div>`;for(let n=1;n<=10;n++){h+=`<div class="c"><details ${String(n)===cur.replace(/\D/g,"")?"open":""}><summary>Unit ${n}</summary>${LES.filter(l=>parseInt(l[0])===n).map(l=>`<details><summary>${l[0]} · ${esc(l[1])}</summary>${lesBody(l)}</details>`).join("")}${PE[n]?`<div class="m">Practical English: ${PE[n]}</div>`:""}</details></div>`}$("#v").innerHTML=h;$("#v").onclick=vh}
 function vPre(){ITEMS=[];const L=LES.find(l=>l[0]===(S.cur||"4A")),er=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,5),cn=[0,1,2,3,6,7,8,9].flatMap(i=>SEEDV[i][1].split("\n")).sort(()=>Math.random()-.5).slice(0,5);$("#v").innerHTML=`<div class="c"><button data-bk="1">← Назад</button><h2>Перед уроком · 15 мин</h2><div class="m">Шаг 1 · 5 мин</div><h2>${L[0]} · ${esc(L[1])}</h2>${lesBody(L,1)}</div><div class="c"><h2>Шаг 2 · 5 мин: мои ошибки</h2>${er.length?er.map(e=>`<div>${esc(e.w)} → <b>${esc(e.r)}</b> <span class="pill">×${e.n}</span></div>`).join(""):'<div class="m">Банк ошибок пуст: добавь через Inbox после урока.</div>'}</div><div class="c"><h2>Шаг 3 · 5 мин: связки B1+</h2>${cn.map(x=>{const[p,q]=x.split("|");return `<div><b>${esc(p)}</b> — ${esc(q)}</div>`}).join("")}<div class="m">Задача: использовать каждую минимум раз за урок.</div></div>`;$("#v").onclick=vh}
-const _dashboard=vDashboard;vDashboard=function(){if(PRE)return vPre();_dashboard();const b=document.createElement("div");b.innerHTML='<button class="p" id="pre" style="width:100%;margin-bottom:10px">Перед уроком (15 мин)</button>';$("#v").prepend(b);$("#pre").onclick=()=>{PRE=true;show()}};
+// ===== Сохранение, резервные копии, горячие клавиши, пустые экраны =====
+let persistState="unknown";
+const BACKUP_FORMAT="english-b2-trainer-backup";
+const HOTKEY_RATINGS={"1":"again","2":"hard","3":"good","4":"easy"};
+
+function showStorageBanner(visible){const b=$("#storage-banner");if(b)b.hidden=!visible}
+
+function refreshSaveStatus(){
+  const el=$("#save-status");
+  if(!el)return;
+  let text="Синхронизировано",state="ok";
+  if(storageError){text="Не сохранено: нет места в хранилище браузера";state="err"}
+  else if(!cloudSyncReady){text="Сохранено на устройстве";state="local"}
+  else if(cloudSyncError){text="Синхронизация не удалась, повторим автоматически";state="err"}
+  else if(cloudDirty||cloudSyncRunning||cloudSyncPending){text="Ожидает синхронизации";state="pending"}
+  el.textContent=text;
+  el.dataset.state=state;
+}
+
+function downloadFile(name,mime,content){
+  const blob=new Blob([content],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+function buildBackup(){
+  let wall="";
+  try{wall=localStorage.getItem("eng-wall")||""}catch(e){}
+  return{format:BACKUP_FORMAT,exportedAt:new Date().toISOString(),schemaVersion:SCHEMA_VERSION,data:{eng:S,"eng-wall":wall,practice:S.practice}};
+}
+
+function exportBackup(){
+  downloadFile(`english-b2-backup-${dayKey()}.json`,"application/json",JSON.stringify(buildBackup(),null,2));
+  const status=$("#backup-status");if(status)status.textContent="Копия скачана.";
+}
+
+async function importBackup(file){
+  const status=$("#backup-status");
+  let parsed;
+  try{parsed=JSON.parse(await file.text())}catch(e){status.textContent="Файл не читается как JSON.";return}
+  const incoming=parsed&&parsed.data&&parsed.data.eng;
+  if(!parsed||parsed.format!==BACKUP_FORMAT||!incoming||typeof incoming!=="object"||Array.isArray(incoming)){
+    status.textContent="Это не резервная копия English B2 Trainer.";return;
+  }
+  if((Number(parsed.schemaVersion)||1)>SCHEMA_VERSION){
+    status.textContent="Копия создана в более новой версии приложения. Обнови приложение и повтори импорт.";return;
+  }
+  if(!hasValidRecords(incoming.cards||[])||!hasValidRecords(incoming.notes||[])||!hasValidRecords(incoming.errors||[])){
+    status.textContent="В копии повреждены записи карточек, заметок или ошибок. Импорт отменён.";return;
+  }
+  if(!confirm("Заменить текущие данные данными из копии? Сначала будет скачана копия текущих данных."))return;
+  downloadFile(`english-b2-before-import-${dayKey()}.json`,"application/json",JSON.stringify(buildBackup(),null,2));
+  S={...S,...incoming,pendingDeletes:emptyPendingDeletes()};
+  migrateAppSrsState();
+  try{if(parsed.data["eng-wall"])localStorage.setItem("eng-wall",parsed.data["eng-wall"])}catch(e){}
+  save();
+  theme();
+  show();
+  const msg=`Импорт выполнен: карточек ${S.cards.length}, заметок ${S.notes.length}, ошибок ${S.errors.length}.`;
+  const after=$("#backup-status");if(after)after.textContent=msg;
+}
+
+function csvCell(value){
+  const s=String(value==null?"":value);
+  return /[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;
+}
+
+function exportMistakesCsv(){
+  const rows=[["source","prompt_or_word","correct_answer","user_answer","topic","category","level","wrong_attempts","repeat_errors","resolved","count","last_seen"]];
+  S.errors.forEach(e=>rows.push(["inbox",e.w,e.r,"",e.t||"","","",e.n||1,"","",e.n||1,""]));
+  PracticeEngine.getMistakeHistory(S.practice).forEach(m=>rows.push(["practice",m.prompt,m.correctAnswer,m.userAnswer,m.topicTitle,m.category,m.level,m.wrongAttempts,m.repeatErrors,m.resolved?"yes":"no","",m.timestamp]));
+  const csv="\uFEFF"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n");
+  downloadFile(`english-b2-mistakes-${dayKey()}.csv`,"text/csv;charset=utf-8",csv);
+  const status=$("#backup-status");if(status)status.textContent="CSV со статистикой ошибок скачан.";
+}
+
+function emptyState(title,text,actions=[]){  return `<section class="c empty-state"><h3>${esc(title)}</h3><p class="m">${esc(text)}</p><div class="row">${actions.map(([section,subview,label,kind])=>sectionButton(section,subview,esc(label),kind||"")).join("")}</div></section>`;
+}
+
+async function requestPersistentStorage(){
+  try{
+    if(!navigator.storage||typeof navigator.storage.persist!=="function"){persistState="unsupported";return}
+    const already=typeof navigator.storage.persisted==="function"&&await navigator.storage.persisted();
+    const granted=already||await navigator.storage.persist();
+    persistState=granted?"granted":"denied";
+  }catch(error){persistState="error"}
+}
+
+document.addEventListener("click",event=>{
+  const button=event.target.closest&&event.target.closest("#pre-lesson");
+  if(button){PRE=true;show()}
+});
+
+document.addEventListener("keydown",event=>{
+  if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return;
+  const t=event.target;
+  if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+  const overlay=document.getElementById("auth-overlay");
+  if(overlay&&overlay.style.display==="flex")return;
+  if(S.tab!=="vocabulary")return;
+  const isReview=S.subview==="srs";
+  const root=isReview?"#daily-review-content":"#cards-content";
+  const attr=isReview?"review":"card";
+  if(event.code==="Space"){
+    const flip=document.querySelector(`${root} [data-${attr}-action="flip"]`);
+    if(flip){event.preventDefault();flip.click()}
+    return;
+  }
+  const rating=HOTKEY_RATINGS[event.key];
+  if(rating){
+    const button=document.querySelector(`${root} [data-${attr}-action="rate"][data-rating="${rating}"]`);
+    if(button){event.preventDefault();button.click()}
+  }
+});
+
+requestPersistentStorage();
 // SUPABASE AUTH UI
 (function () {
   const overlay = document.getElementById("auth-overlay");

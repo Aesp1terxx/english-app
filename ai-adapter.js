@@ -2,10 +2,14 @@
   "use strict";
 
   // Изолированный адаптер ИИ-помощника.
-  // Приложение не зависит от конкретного провайдера: без подключённого провайдера
-  // все ИИ-функции возвращают понятное сообщение, а остальные модули работают.
-  // Подключить провайдера позже можно одним вызовом setProvider(fn),
-  // где fn(prompt) -> Promise<string>.
+  // Без подключённого провайдера все ИИ-функции возвращают понятную заглушку,
+  // остальные модули работают независимо.
+  // Подключение: AIAdapter.setProvider(async prompt => "текст ответа").
+
+  const UNAVAILABLE_TEXT =
+    "ИИ-помощник пока не подключён. Практика, карточки, заметки и повторение работают без него. Ответ появится, когда провайдер будет подключён.";
+  const FAILED_TEXT =
+    "ИИ-помощник сейчас не ответил. Попробуй позже; остальные разделы работают без него.";
 
   let provider = null;
 
@@ -23,13 +27,17 @@
 
     async complete(prompt) {
       if (!provider) {
-        return {
-          ok: false,
-          text: "ИИ-помощник пока не подключён. Практика, карточки и заметки работают без него."
-        };
+        return { ok: false, reason: "not-configured", text: UNAVAILABLE_TEXT };
       }
-      const result = await provider(String(prompt || ""));
-      return { ok: true, text: String(result == null ? "" : result) };
+      try {
+        const result = await provider(String(prompt || ""));
+        const text = String(result == null ? "" : result).trim();
+        if (!text) return { ok: false, reason: "empty", text: FAILED_TEXT };
+        return { ok: true, reason: "ok", text };
+      } catch (error) {
+        console.error("AI provider error:", error);
+        return { ok: false, reason: "error", text: FAILED_TEXT };
+      }
     }
   };
 
