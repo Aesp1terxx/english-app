@@ -805,7 +805,217 @@ et()}
 function et(){const b=$("#et");if(!S.errors.length){b.innerHTML='<div class="m">Банк пуст. Добавь ошибки через Inbox.</div>';return}const e=S.errors[Math.floor(Math.random()*S.errors.length)];b.innerHTML=`<form id="legacy-error-form"><label for="legacy-error-answer">Исправь: <b>${esc(e.w)}</b></label><textarea id="legacy-error-answer" rows="2" required></textarea><div class="row"><button class="p" type="submit">Проверить</button><button id="nq" type="button">Другая ошибка</button></div></form><div id="legacy-error-feedback" class="out" role="status" hidden></div>`;$("#legacy-error-form").onsubmit=event=>{event.preventDefault();const answer=$("#legacy-error-answer").value.trim();if(!answer)return;const correct=PracticeEngine.gradeAnswer({answer:e.r},answer),feedback=$("#legacy-error-feedback");feedback.hidden=false;feedback.textContent=(correct?"Верно. ":"Не совсем. Правильный ответ: ")+e.r+(e.u?"\n"+e.u:"")};$("#nq").onclick=et}
 function vInbox(){$("#v").innerHTML=`<div class="c"><h2>Inbox</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
 $("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){if(addCard(p[0],p.slice(1).join("\n")))c++;else duplicateCards++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}${duplicateCards?`, повторов пропущено ${duplicateCards}`:""}.`;$("#ib").value=""}}
-function vLearn(){if(S.subview==="notes")vNotes();else if(S.subview==="slang")vSlang();else vFile()}
+let unitNotice = "", materialNotice = "";
+
+function vLearn() {
+  if (S.subview === "notes") { vNotes(); return; }
+  if (S.subview === "slang") { vSlang(); return; }
+  if (S.subview === "units") { vUnits(); return; }
+  if (S.subview === "materials") { vMaterials(); return; }
+  vFile();
+}
+
+// Перерегистрирует пользовательские материалы в Practice и закрывает завершённые юниты.
+function refreshLibrary() {
+  if (window.MaterialGenerator && typeof MaterialGenerator.registerUserPacks === "function") {
+    try { MaterialGenerator.registerUserPacks(Array.isArray(S.userPacks) ? S.userPacks : []); }
+    catch (error) { console.error("Library refresh failed:", error); }
+  }
+  if (window.LibraryEngine && window.PracticeEngine) {
+    S.library = LibraryEngine.normalizeLibrary(S.library);
+    if (LibraryEngine.closeFinishedUnits(S, S.cards)) save();
+  }
+}
+
+// Добавляет карточки пакетно: одна запись в localStorage на всю пачку.
+function addVocabCards(items) {
+  const seen = new Set((Array.isArray(S.cards) ? S.cards : []).filter(Boolean)
+    .map(card => cardTextKey(card.f) + "\u0000" + cardTextKey(card.b)));
+  let added = 0;
+  (Array.isArray(items) ? items : []).forEach(item => {
+    if (!item || item.f == null) return;
+    const f = String(item.f), b = String(item.b == null ? "" : item.b);
+    const key = cardTextKey(f) + "\u0000" + cardTextKey(b);
+    if (seen.has(key)) return;
+    seen.add(key);
+    S.cards.push({ id: newCardId(), f, b, due: today(), ivl: 0, ease: 2.3, reps: 0, lapses: 0, streak: 0, lastReview: null, lastReviewAt: 0, isNew: true, srsVersion: 1 });
+    added++;
+  });
+  if (added) { cardsUi.deck = null; save(); }
+  return added;
+}
+
+function practiceViewForTopic(topicId) {
+  const topic = window.LibraryEngine ? LibraryEngine.findPracticeTopic(topicId) : null;
+  if (!topic) return "";
+  const entry = Object.entries(PRACTICE_VIEW_CATEGORIES).find(([, category]) => category === topic.category);
+  return entry ? entry[0] : "mixed";
+}
+
+function openPracticeTopic(topicId) {
+  if (!window.LibraryEngine || !window.PracticeEngine) return;
+  const topic = LibraryEngine.findPracticeTopic(topicId);
+  if (!topic) {
+    if (S.subview === "materials") { materialNotice = "Тема не найдена: " + topicId; vMaterials(); }
+    else { unitNotice = "Тема не найдена: " + topicId; vUnits(); }
+    return;
+  }
+  S.practice = PracticeEngine.normalizeState(S.practice);
+  S.practice.selection.category = topic.category;
+  S.practice.selection.topic = topic.id;
+  S.practice.selection.type = "all";
+  navigateSection("practice", practiceViewForTopic(topicId) || "mixed");
+}
+
+function unitMarkup(unit) {
+  const progress = LibraryEngine.getUnitProgress(unit, S, S.cards);
+  const closed = !!(S.library && S.library.completed && S.library.completed[unit.id]);
+  const done = closed || progress.done;
+  const theory = unit.theory || {};
+  const rules = Array.isArray(theory.rules) ? theory.rules : [];
+  const examples = Array.isArray(theory.examples) ? theory.examples : [];
+  const vocab = Array.isArray(unit.vocab) ? unit.vocab : [];
+  const tasks = (Array.isArray(unit.tasks) ? unit.tasks : [])
+    .map(id => ({ id, topic: LibraryEngine.findPracticeTopic(id) }))
+    .filter(item => item.topic);
+  return `<section class="c unit-card" data-unit="${esc(unit.id)}">
+    <div class="row"><h2>${esc(unit.title)}</h2><span class="pill">${esc(unit.level || "")}</span><span class="pill">${done ? "✅ Закрыт" : "В работе"}</span></div>
+    ${rules.length ? `<details ${done ? "" : "open"}><summary>Правила и примеры</summary><ul>${rules.map(rule => `<li>${esc(rule)}</li>`).join("")}</ul>${examples.length ? `<div class="out">${examples.map(esc).join("\n")}</div>` : ""}</details>` : ""}
+    ${vocab.length ? `<details><summary>Слова юнита · ${vocab.length}</summary><ul>${vocab.map(item => `<li><b>${esc(item.w)}</b> — ${esc(item.t)}${item.ex ? `<div class="m">${esc(item.ex)}</div>` : ""}</li>`).join("")}</ul></details>` : ""}
+    <div class="row"><span class="m">Точность заданий: ${progress.accuracy}% · ответов ${progress.attempts} (минимум 5)</span><span class="m">Карточки повторены: ${progress.cardsRepeated}/${progress.cardsTotal} (${progress.repetition}%)</span></div>
+    <div class="bar" role="progressbar" aria-label="Точность заданий" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.accuracy}"><i style="width:${progress.accuracy}%"></i></div>
+    <div class="bar" role="progressbar" aria-label="Повтор карточек" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.repetition}"><i style="width:${progress.repetition}%"></i></div>
+    <div class="row"><button class="p" data-unit-add="${esc(unit.id)}">Добавить карточки (${vocab.length})</button>${tasks.map(item => `<button data-unit-practice="${esc(item.topic.id)}">Тренировать: ${esc(item.topic.title)}</button>`).join("")}</div>
+    ${tasks.length ? "" : `<p class="m">Темы заданий не найдены: ${esc((unit.tasks || []).join(", "))}. Проверь practice-content.js.</p>`}
+  </section>`;
+}
+
+function vUnits() {
+  if (!window.LibraryEngine || !window.PracticeEngine) {
+    $("#v").innerHTML = emptyState("Библиотека недоступна", "Проверь подключение library-engine.js и practice-engine.js.", [["practice", "grammar", "Открыть Practice"]]);
+    return;
+  }
+  refreshLibrary();
+  const units = LibraryEngine.units();
+  const notice = unitNotice; unitNotice = "";
+  $("#v").innerHTML = (units.length ? "" : emptyState("Юниты не загружены", "Проверь подключение library-content.js.", [["practice", "grammar", "Открыть Practice"]])) +
+    `<section class="c"><h2>Юниты B1 → B2</h2><p class="m">Юнит закрывается, когда точность заданий по его темам ≥70% (не меньше 5 ответов) и ≥80% его карточек повторены хотя бы раз. Закрытие сохраняется.</p>${notice ? `<p class="out" role="status">${esc(notice)}</p>` : ""}</section>` +
+    units.map(unitMarkup).join("");
+  $("#v").onclick = handleLibraryClick;
+}
+
+function materialPackMarkup(pack) {
+  const topics = Array.isArray(pack.topics) ? pack.topics : [];
+  const count = topics.reduce((sum, item) => sum + (Array.isArray(item.questions) ? item.questions.length : 0), 0);
+  return `<section class="c" data-pack="${esc(pack.id)}">
+    <div class="row"><h2>${esc(pack.title)}</h2><span class="pill">${esc(pack.level)}</span><span class="pill">${count} заданий</span></div>
+    <p class="m">${topics.length ? topics.map(item => esc(item.title)).join(" · ") : "Задания не созданы — проверь формат материала."}</p>
+    <div class="row">${topics.map(item => `<button data-material-practice="${esc(item.id)}">Тренировать: ${esc(item.title)}</button>`).join("")}<button data-material-delete="${esc(pack.id)}">Удалить</button></div>
+  </section>`;
+}
+
+function vMaterials() {
+  if (!window.MaterialGenerator || !window.PracticeEngine) {
+    $("#v").innerHTML = emptyState("Материалы недоступны", "Проверь подключение material-generator.js и practice-engine.js.", [["learn", "units", "Открыть юниты"]]);
+    return;
+  }
+  refreshLibrary();
+  const packs = (Array.isArray(S.userPacks) ? S.userPacks : []).filter(pack => pack && !pack.deleted);
+  const notice = materialNotice; materialNotice = "";
+  $("#v").innerHTML = `<section class="c"><h2>Мои материалы</h2>
+    <p class="m">Вставь текст или загрузи TXT/JSON. Слова — строками «слово — перевод — пример», текст — абзацами. Приложение офлайн создаст задания и карточки.</p>
+    ${notice ? `<p class="out" role="status">${esc(notice)}</p>` : ""}
+    <div class="row"><label class="m">Название<br><input id="mat-title" type="text" maxlength="120" placeholder="Unit 5. Work"></label><label class="m">Уровень<br><select id="mat-level"><option value="B1">B1</option><option value="B1+">B1+</option><option value="B2">B2</option></select></label></div>
+    <label class="m">Текст материала<br><textarea id="mat-text" rows="9" placeholder="deadline — срок сдачи — We missed the deadline."></textarea></label>
+    <div class="row"><input type="file" id="mat-file" accept=".txt,.json,text/plain,application/json"><button class="p" id="mat-add">Разобрать и добавить</button><button id="mat-clear">Очистить</button></div>
+    <div id="mat-status" class="out" role="status" hidden></div>
+  </section>` +
+  (packs.length ? packs.map(materialPackMarkup).join("") : `<section class="c"><p class="m">Пока нет своих материалов. Добавь первый — задания появятся в Practice, а слова — в Flashcards.</p></section>`);
+  $("#v").onclick = handleLibraryClick;
+  const addButton = $("#mat-add"), clearButton = $("#mat-clear"), fileInput = $("#mat-file");
+  if (addButton) addButton.onclick = addMaterialFromForm;
+  if (clearButton) clearButton.onclick = () => {
+    const text = $("#mat-text"), title = $("#mat-title"), status = $("#mat-status");
+    if (text) text.value = "";
+    if (title) title.value = "";
+    if (status) { status.hidden = true; status.textContent = ""; }
+  };
+  if (fileInput) fileInput.onchange = readMaterialFile;
+}
+
+function addMaterialFromForm() {
+  const status = $("#mat-status");
+  const fail = message => { if (status) { status.hidden = false; status.textContent = message; } };
+  try {
+    if (!window.MaterialGenerator) throw new Error("MaterialGenerator не подключён.");
+    const raw = $("#mat-text").value;
+    const material = MaterialGenerator.parseMaterial(raw);
+    const title = $("#mat-title").value.trim();
+    if (title) material.title = title.slice(0, 120);
+    if (!/(^|\n)\s*level\s*:/i.test(raw)) material.level = $("#mat-level").value;
+    const result = MaterialGenerator.generate(material);
+    if (!result.pack.topics.length) {
+      fail("Задания не созданы. " + (result.notes.length ? result.notes.join(" ") : "Добавь слова с примерами или текст минимум из 8 подходящих слов."));
+      return;
+    }
+    S.userPacks = MaterialGenerator.normalizeUserPacks([...(Array.isArray(S.userPacks) ? S.userPacks : []), result.pack]);
+    const errors = MaterialGenerator.registerUserPacks(S.userPacks);
+    const added = addVocabCards(result.cards.map(card => ({ f: card.f, b: card.b })));
+    save();
+    materialNotice = `Материал «${result.pack.title}» добавлен: заданий ${result.taskCount}, карточек +${added}.` +
+      (result.notes.length ? ` Замечания: ${result.notes.join(" ")}` : "") +
+      (errors.length ? ` Ошибки: ${errors.join(" ")}` : "");
+    vMaterials();
+  } catch (error) {
+    fail(error && error.message ? error.message : String(error));
+  }
+}
+
+async function readMaterialFile(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const status = $("#mat-status");
+  try {
+    const text = await file.text();
+    $("#mat-text").value = text;
+    const title = $("#mat-title");
+    if (title && !title.value.trim()) title.value = file.name.replace(/\.[^.]+$/, "").slice(0, 120);
+    if (status) { status.hidden = true; status.textContent = ""; }
+  } catch (error) {
+    if (status) { status.hidden = false; status.textContent = "Не удалось прочитать файл: " + (error.message || error); }
+  }
+}
+
+function handleLibraryClick(event) {
+  const addButton = event.target.closest("[data-unit-add]");
+  if (addButton) {
+    const unit = LibraryEngine.units().find(item => item.id === addButton.dataset.unitAdd);
+    if (!unit) return;
+    const items = (Array.isArray(unit.vocab) ? unit.vocab : []).map(item => ({ f: item.w, b: item.t + (item.ex ? "\n" + item.ex : "") }));
+    const added = addVocabCards(items);
+    unitNotice = added
+      ? `Юнит «${unit.title}»: добавлено карточек ${added}. Повтори их в Vocabulary, чтобы выполнялось условие юнита.`
+      : "Все карточки этого юнита уже есть в Vocabulary.";
+    vUnits();
+    return;
+  }
+  const unitPractice = event.target.closest("[data-unit-practice]");
+  if (unitPractice) { openPracticeTopic(unitPractice.dataset.unitPractice); return; }
+  const materialPractice = event.target.closest("[data-material-practice]");
+  if (materialPractice) { openPracticeTopic(materialPractice.dataset.materialPractice); return; }
+  const deleteButton = event.target.closest("[data-material-delete]");
+  if (deleteButton) {
+    const id = deleteButton.dataset.materialDelete;
+    const pack = (S.userPacks || []).find(item => item.id === id);
+    if (!pack) return;
+    if (!confirm(`Удалить материал «${pack.title}»? Задания исчезнут из Practice, карточки останутся в Vocabulary.`)) return;
+    S.userPacks = (S.userPacks || []).map(item => item.id === id ? { ...item, deleted: true, updatedAt: Date.now() } : item);
+    if (window.MaterialGenerator) MaterialGenerator.registerUserPacks(S.userPacks);
+    save();
+    materialNotice = `Материал «${pack.title}» удалён. Карточки остались в Vocabulary.`;
+    vMaterials();
+  }
+}
 function slangOn(){return !!(S.slang&&S.slang.enabled)}
 function setSlang(on){S.slang={enabled:!!on,updatedAt:Date.now()};save();show()}
 window.openSlangEntry=function(id){
