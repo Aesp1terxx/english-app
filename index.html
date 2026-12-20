@@ -181,6 +181,7 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <script src="reading-listening-content.js"></script>
 <script src="labs-content.js"></script>
 <script src="labs-engine.js"></script>
+<script src="sync-stage1.js"></script>
 <script src="self-test.js"></script>
 
 
@@ -322,7 +323,10 @@ function normalizeSrsState(value) {
   const events = new Map();
   if (Array.isArray(state.reviewEvents)) {
     state.reviewEvents.forEach(event => {
-      if (event && typeof event.id === "string" && SRS_RATINGS.includes(event.rating) && typeof event.day === "string") {
+      if (window.SyncStage1) {
+        const normalized = SyncStage1.normalizeSrsEvent(event);
+        if (normalized) events.set(normalized.id, normalized);
+      } else if (event && typeof event.id === "string" && SRS_RATINGS.includes(event.rating) && typeof event.day === "string") {
         events.set(event.id, event);
       }
     });
@@ -389,12 +393,22 @@ function migrateAppSrsState() {
   MaterialGenerator.registerUserPacks(S.userPacks);
   S.labs = window.LabsEngine ? LabsEngine.normalizeLabs(S.labs) : (S.labs || {});
   S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
+  if (window.SyncStage1) {
+    S.sync = SyncStage1.normalizeSyncState(S.sync);
+    SyncStage1.syncPendingTombstones(S);
+  }
   S.schemaVersion = SCHEMA_VERSION;
 }
 
 migrateAppSrsState();
 
 function syncSettingsPayload() {
+  const srs = S.srs && typeof S.srs === "object" ? S.srs : {};
+  const practice = S.practice && typeof S.practice === "object" ? S.practice : {};
+  const labs = S.labs && typeof S.labs === "object" ? S.labs : {};
+
+  // Heavy event arrays live in practice_attempts / srs_events / lab_entries.
+  // user_settings keeps only light settings, unit progress and active drafts.
   return {
     theme: S.theme,
     tab: S.tab,
@@ -403,14 +417,26 @@ function syncSettingsPayload() {
     cur: S.cur,
     seeded: S.seeded,
     ui: S.ui,
-    srs: S.srs,
-    practice: S.practice,
     slang: S.slang,
     pendingDeletes: S.pendingDeletes,
     diagnostic: S.diagnostic,
     library: S.library,
     userPacks: S.userPacks,
-    labs: S.labs
+    srs: {
+      dailyNewLimit: srs.dailyNewLimit,
+      session: srs.session,
+      updatedAt: srs.updatedAt
+    },
+    practice: {
+      version: practice.version,
+      updatedAt: practice.updatedAt,
+      selection: practice.selection
+    },
+    labs: {
+      version: labs.version,
+      updatedAt: labs.updatedAt,
+      drafts: labs.drafts || {}
+    }
   };
 }
 
@@ -444,9 +470,14 @@ function assertCloudRows(rows, table) {
   }
 }
 
-function mergeRecords(localRecords, cloudRows, table) {
+function mergeRecords(localRecords, cloudRows, table, localDirty) {
+  if (window.SyncStage1) return SyncStage1.mergeRecords(localRecords, cloudRows, table, localDirty);
+
+  // Fallback for a partially cached page (SyncStage1 not loaded).
   const records = new Map();
-  cloudRows.forEach(row => records.set(String(row.data.id), row.data));
+  cloudRows.forEach(row => {
+    if (row && !row.deleted_at && row.data && row.data.id != null) records.set(String(row.data.id), row.data);
+  });
   for (const local of localRecords) {
     if (!local || local.id == null) continue;
     const key = String(local.id);
@@ -483,6 +514,91 @@ function save() {
   cloudSyncTimer = setTimeout(syncToCloud, 1000);
 }
 
+function syncBaseTables() {
+  return [["flashcards", S.cards], ["notes", S.notes], ["errors", S.errors]];
+}
+
+async function syncBaseTombstones(store) {
+  for (const table of ["flashcards", "notes", "errors"]) {
+    const ids = Array.isArray(S.pendingDeletes[table]) ? S.pendingDeletes[table].slice() : [];
+    if (!ids.length) continue;
+
+    const times = S.sync.tombstones[table] || {};
+    await store.markDeleted(table, ids.map(id => ({
+      id,
+      deletedAt: times[String(id)] || Date.now()
+    })));
+
+    S.pendingDeletes[table] = [];
+    ids.forEach(id => {
+      delete times[String(id)];
+      if (S.sync.hashes[table]) delete S.sync.hashes[table][String(id)];
+    });
+  }
+}
+
+async function syncLabTombstones(store) {
+  const deleted = S.labs && S.labs.deleted && typeof S.labs.deleted === "object" ? S.labs.deleted : {};
+  const pushed = S.sync.tombstones.lab_entries || (S.sync.tombstones.lab_entries = {});
+  const pending = Object.entries(deleted).filter(([id, ts]) => (Number(ts) || 0) > (Number(pushed[id]) || 0));
+  if (!pending.length) return;
+
+  await store.markDeleted("lab_entries", pending.map(([id, ts]) => ({
+    id,
+    deletedAt: Number(ts) || Date.now()
+  })));
+
+  pending.forEach(([id, ts]) => { pushed[id] = Number(ts) || Date.now(); });
+  Object.keys(pushed).forEach(id => { if (!Object.prototype.hasOwnProperty.call(deleted, id)) delete pushed[id]; });
+}
+
+async function syncBaseRecords(store) {
+  for (const [table, records] of syncBaseTables()) {
+    const dirtyIds = SyncStage1.dirtyRecordIds(S.sync, table, records);
+    if (!dirtyIds.length) continue;
+
+    const dirtySet = new Set(dirtyIds);
+    const dirty = records.filter(record => record && record.id != null && dirtySet.has(String(record.id)));
+    if (!dirty.length) continue;
+
+    const sent = new Map(dirty.map(record => [String(record.id), SyncStage1.hashRecord(record)]));
+    await store.saveRecords(table, dirty);
+    sent.forEach((hash, id) => { S.sync.hashes[table][id] = hash; });
+  }
+}
+
+async function pullEventTables(store) {
+  for (const table of SyncStage1.EVENT_TABLES) {
+    const since = S.sync.cursors[table] || "";
+    const rows = await store.getRecords(table, since ? { since } : undefined);
+    const changed = SyncStage1.applyRemoteEvents(S, table, rows);
+    const cursor = SyncStage1.maxUpdatedAt(rows);
+    if (cursor) S.sync.cursors[table] = cursor;
+    if (changed) migrateAppSrsState();
+  }
+}
+
+async function pushEventTables(store, force) {
+  const batches = SyncStage1.collectEvents(S);
+
+  for (const table of SyncStage1.EVENT_TABLES) {
+    const cursor = force ? 0 : (Number(S.sync.localCursors[table]) || 0);
+    const events = SyncStage1.selectEventsSince(table, batches[table], cursor);
+    if (!events.length) continue;
+
+    await store.saveEvents(table, events);
+    S.sync.localCursors[table] = Math.max(cursor, SyncStage1.maxEventTs(table, events));
+  }
+}
+
+async function syncEventTables(store, force) {
+  S.sync = SyncStage1.normalizeSyncState(S.sync);
+  await pullEventTables(store);
+  await pushEventTables(store, !!force);
+  if (force) S.sync.eventsMigratedAt = Date.now();
+  saveLocalState();
+}
+
 async function syncToCloud() {
   if (!cloudSyncReady || !cloudSnapshotReady) return;
 
@@ -492,64 +608,63 @@ async function syncToCloud() {
     return;
   }
 
-if (cloudSyncRunning) {
-  cloudSyncPending = true;
-  return;
-}
+  if (cloudSyncRunning) {
+    cloudSyncPending = true;
+    return;
+  }
 
   cloudSyncRunning = true;
   cloudDirty = false;
 
   try {
     const store = window.supabaseStore;
+    S.sync = SyncStage1.normalizeSyncState(S.sync);
 
-    await Promise.all([
-      store.saveRecords("flashcards", S.cards),
-      store.saveRecords("notes", S.notes),
-      store.saveRecords("errors", S.errors),
-      store.saveSettings({
-        ...syncSettingsPayload()
-      })
-    ]);
+    // 1. Explicit deletions become tombstones (never "delete everything missing").
+    await syncBaseTombstones(store);
+    await syncLabTombstones(store);
 
-    await Promise.all([
-      store.deleteMissingRecords("flashcards", S.cards.map(x => x.id)),
-      store.deleteMissingRecords("notes", S.notes.map(x => x.id)),
-      store.deleteMissingRecords("errors", S.errors.map(x => x.id))
-    ]);
+    // 2. Only records whose content changed since the last successful push.
+    await syncBaseRecords(store);
 
-    if (Object.values(S.pendingDeletes).some(ids => ids.length)) {
-      await store.saveSettings({
-        ...syncSettingsPayload(),
-        pendingDeletes: emptyPendingDeletes()
-      });
-      S.pendingDeletes = emptyPendingDeletes();
-      saveLocalState();
+    // 3. Event tables: pull new rows, push new local events (idempotent by id).
+    await syncEventTables(store, !S.sync.eventsMigratedAt);
+
+    // 4. user_settings now contains only light settings / drafts.
+    const payload = syncSettingsPayload();
+    const settingsHash = SyncStage1.hashRecord(payload);
+    if (settingsHash !== S.sync.settingsHash) {
+      await store.saveSettings(payload);
+      S.sync.settingsHash = settingsHash;
     }
 
+    saveLocalState();
     cloudSyncError = false;
   } catch (error) {
     console.error("Cloud sync error:", error);
     cloudSyncError = true;
-    if(isNetworkFailure(error)){
-      offlineMode=true;
-      cloudSyncReady=false;
-      cloudSnapshotReady=false;
+    if (isNetworkFailure(error)) {
+      offlineMode = true;
+      cloudSyncReady = false;
+      cloudSnapshotReady = false;
       showOfflineNotice();
     }
   }
+
   cloudSyncRunning = false;
 
-if (cloudSyncPending) {
-  cloudSyncPending = false;
-  clearTimeout(cloudSyncTimer);
-  cloudSyncTimer = setTimeout(syncToCloud, 300);
+  if (cloudSyncPending) {
+    cloudSyncPending = false;
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(syncToCloud, 300);
+  }
+
+  if (S.tab === "vocabulary" && S.subview !== "srs") renderCardsContent();
+  const reviewSyncMessage = $("#review-sync-error");
+  if (reviewSyncMessage) reviewSyncMessage.hidden = !cloudSyncError;
+  refreshSaveStatus();
 }
-  if (S.tab === "vocabulary"&&S.subview!=="srs") renderCardsContent();
-const reviewSyncMessage=$("#review-sync-error");
-if(reviewSyncMessage)reviewSyncMessage.hidden=!cloudSyncError;
-refreshSaveStatus();
-}
+
 async function ask(p,box){box.textContent="Думаю…";try{const r=await AIAdapter.complete(p+"\nОтвечай по-русски, кратко, примеры на английском.");box.textContent=r.text;return r.ok?r.text:null}catch(e){box.textContent="ИИ-помощник сейчас недоступен. Остальные разделы работают без него.";return null}}
 let cardsUi={query:"",filter:"all",mode:"study",deck:null,index:0,flipped:false,reviewedIds:[]};
 let reviewUi={flipped:false};
@@ -629,7 +744,7 @@ function gradeCard(card,rating){
     card.ease=Math.min(3,oldEase+0.15);
   }
   card.due=today()+card.ivl;
-  const event={id:uid()+now.toString(36),cardId:String(card.id),day:dayKey(),rating};
+  const event={id:uid()+now.toString(36),cardId:String(card.id),day:dayKey(),rating,ts:now};
   S.srs.reviewEvents.push(event);
   S.srs.updatedAt=now;
   const session=S.srs.session;
@@ -806,7 +921,7 @@ const sel=()=>{const t=$("#nt");return t.value.slice(t.selectionStart,t.selectio
 $("#ai").onclick=()=>{const s=sel();if(!s)return;$("#ao").hidden=false;ask(`Я учу английский (B1→B2). Объясни нюансы этого фрагмента, исключения и 2 примера:\n${s}`,$("#ao"))};
 $("#tc").onclick=async()=>{const s=sel();if(!s)return;$("#ao").hidden=false;const a=await ask(`Сделай ответ для карточки (максимум 2 строки: перевод/смысл + пример) для: ${s}`,$("#ao"));if(a){const added=addCard(s,a);$("#ao").textContent+=added?"\n✓ Добавлено в карточки":"\nТакая карточка уже есть"}};
 $("#sn").onclick=()=>{const t=$("#nt").value.trim();if(t){S.notes.unshift({id:uid(),t});save();vNotes()}};
-$("#v").onclick=e=>{const d=e.target.dataset.d;if(d){S.notes=S.notes.filter(n=>n.id!==d);S.pendingDeletes.notes.push(String(d));S.pendingDeletes.notes=[...new Set(S.pendingDeletes.notes)];save();vNotes()}}}
+$("#v").onclick=e=>{const d=e.target.dataset.d;if(d){S.notes=S.notes.filter(n=>n.id!==d);if(window.SyncStage1)SyncStage1.markDeleted(S,"notes",d);else{S.pendingDeletes.notes.push(String(d));S.pendingDeletes.notes=[...new Set(S.pendingDeletes.notes)]}save();vNotes()}}}
 let sw=0,tp=null;
 function vSpeak(){const w=SW[sw%SW.length],ls=[...LINK].sort(()=>Math.random()-.5).slice(0,3);tp=tp||TOP[Math.floor(Math.random()*TOP.length)];
 $("#v").innerHTML=`<div class="c"><h2>Тренажёр замен</h2><div style="font-size:24px">${esc(w[0])}</div><div class="m">Придумай свою фразу с заменой, потом открой варианты.</div><div class="row"><button class="p" id="op">Варианты</button><button id="nx">Дальше</button></div><div id="sw" class="out" hidden>${w[1].map(esc).join(" · ")}\n${esc(w[2])}</div></div>
@@ -1352,8 +1467,8 @@ requestPersistentStorage();
   function getSupabaseStore() {
     const store = window.supabaseStore;
     const requiredMethods = [
-      "init", "getUser", "signIn", "signUp", "getRecords", "saveRecords",
-      "getSettings", "saveSettings", "deleteMissingRecords"
+      "init", "getUser", "getSession", "signIn", "signUp", "getRecords", "saveRecords",
+      "saveEvents", "markDeleted", "getSettings", "saveSettings"
     ];
     if (!store || requiredMethods.some(method => typeof store[method] !== "function")) {
       throw new Error("Supabase Store не загрузился. Проверь подключение supabase-store.js и обнови страницу.");
@@ -1407,6 +1522,8 @@ requestPersistentStorage();
         throw new Error("Cloud settings response is incomplete.");
       }
 
+      S.sync = SyncStage1.normalizeSyncState(S.sync);
+
       const cloudIsEmpty =
         cards.length === 0 &&
         notes.length === 0 &&
@@ -1419,31 +1536,59 @@ requestPersistentStorage();
         await Promise.all([
           store.saveRecords("flashcards", S.cards),
           store.saveRecords("notes", S.notes),
-          store.saveRecords("errors", S.errors),
-          store.saveSettings(syncSettingsPayload())
+          store.saveRecords("errors", S.errors)
         ]);
       } else {
-        const localCards=S.cards,localNotes=S.notes,localErrors=S.errors;
-         const localSrs=S.srs,localPending=S.pendingDeletes,localPractice=S.practice,localDiagnostic=S.diagnostic;
-         const localLibrary=S.library,localUserPacks=S.userPacks,localLabs=S.labs;
-        S.pendingDeletes=mergePendingDeletes(localPending,settings&&settings.pendingDeletes);
-        const withoutPending=(rows,table)=>rows.filter(row=>!S.pendingDeletes[table].includes(String(row.data.id)));
-        S.cards=mergeRecords(localCards.filter(card=>!S.pendingDeletes.flashcards.includes(String(card.id))),withoutPending(cards,"flashcards"),"flashcards").map(migrateCardSrs);
-        S.notes=mergeRecords(localNotes.filter(note=>!S.pendingDeletes.notes.includes(String(note.id))),withoutPending(notes,"notes"),"notes");
-        S.errors=mergeRecords(localErrors.filter(item=>!S.pendingDeletes.errors.includes(String(item.id))),withoutPending(errors,"errors"),"errors");
-        if(settings){
-        ["theme","tab","subview","lastActivity","cur","seeded","ui","slang"].forEach(key=>{if(Object.prototype.hasOwnProperty.call(settings,key))S[key]=settings[key]});
+        const localCards = S.cards, localNotes = S.notes, localErrors = S.errors;
+        const localSrs = S.srs, localPending = S.pendingDeletes, localPractice = S.practice, localDiagnostic = S.diagnostic;
+        const localLibrary = S.library, localUserPacks = S.userPacks, localLabs = S.labs;
+
+        S.pendingDeletes = mergePendingDeletes(localPending, settings && settings.pendingDeletes);
+        SyncStage1.syncPendingTombstones(S);
+
+        const withoutPending = (rows, table) => rows.filter(row => !S.pendingDeletes[table].includes(String(row.data.id)));
+        const dirtyCards = SyncStage1.localDirtyIds(S.sync, "flashcards", localCards);
+        const dirtyNotes = SyncStage1.localDirtyIds(S.sync, "notes", localNotes);
+        const dirtyErrors = SyncStage1.localDirtyIds(S.sync, "errors", localErrors);
+
+        S.cards = mergeRecords(localCards.filter(card => !S.pendingDeletes.flashcards.includes(String(card.id))), withoutPending(cards, "flashcards"), "flashcards", dirtyCards).map(migrateCardSrs);
+        S.notes = mergeRecords(localNotes.filter(note => !S.pendingDeletes.notes.includes(String(note.id))), withoutPending(notes, "notes"), "notes", dirtyNotes);
+        S.errors = mergeRecords(localErrors.filter(item => !S.pendingDeletes.errors.includes(String(item.id))), withoutPending(errors, "errors"), "errors", dirtyErrors);
+
+        // Baseline hashes for records that exactly match the cloud copy.
+        // Local-only / locally modified records keep no baseline and are pushed.
+        SyncStage1.baselineHashes(S.sync, "flashcards", S.cards, cards);
+        SyncStage1.baselineHashes(S.sync, "notes", S.notes, notes);
+        SyncStage1.baselineHashes(S.sync, "errors", S.errors, errors);
+
+        if (settings) {
+          ["theme", "tab", "subview", "lastActivity", "cur", "seeded", "ui", "slang"].forEach(key => {
+            if (Object.prototype.hasOwnProperty.call(settings, key)) S[key] = settings[key];
+          });
         }
         normalizeTab();
-        S.srs=mergeSrsState(localSrs,settings&&settings.srs);
-        S.practice=PracticeEngine.mergeStates(localPractice,settings&&settings.practice);
-        S.diagnostic=DiagnosticEngine.mergeProfiles(localDiagnostic,settings&&settings.diagnostic);
-        S.library=LibraryEngine.mergeLibrary(localLibrary,settings&&settings.library);
-        S.userPacks=MaterialGenerator.mergeUserPacks(localUserPacks,settings&&settings.userPacks);
-        S.labs=LabsEngine.mergeLabs(localLabs,settings&&settings.labs);
+        S.srs = mergeSrsState(localSrs, settings && settings.srs);
+        S.practice = PracticeEngine.mergeStates(localPractice, settings && settings.practice);
+        S.diagnostic = DiagnosticEngine.mergeProfiles(localDiagnostic, settings && settings.diagnostic);
+        S.library = LibraryEngine.mergeLibrary(localLibrary, settings && settings.library);
+        S.userPacks = MaterialGenerator.mergeUserPacks(localUserPacks, settings && settings.userPacks);
+        S.labs = LabsEngine.mergeLabs(localLabs, settings && settings.labs);
 
-       migrateAppSrsState();
-        save();
+        migrateAppSrsState();
+      }
+
+      SyncStage1.pruneHashes(S.sync, "flashcards", S.cards);
+      SyncStage1.pruneHashes(S.sync, "notes", S.notes);
+      SyncStage1.pruneHashes(S.sync, "errors", S.errors);
+
+      // One-time migration of practice/srs/labs history into the new tables.
+      // Safe to repeat: event ids are unique per user and upserts are idempotent.
+      try {
+        await syncEventTables(store, !S.sync.eventsMigratedAt);
+      } catch (error) {
+        console.error("Event sync error:", error);
+        cloudSyncError = true;
+        if (isNetworkFailure(error)) throw error;
       }
 
       if (!isCompleteLocalSnapshot(false)) {

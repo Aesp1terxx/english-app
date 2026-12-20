@@ -202,7 +202,144 @@
       return "карточек: " + data.cards.length;
     });
 
-    // ---------- Смоук-тесты интерфейса ----------
+        // ---------- Синхронизация: tombstones, события, миграция ----------
+    check("Синхронизация", "SyncStage1: hashRecord устойчив к порядку ключей", () => {
+      const S1 = window.SyncStage1;
+      need(S1, "sync-stage1.js не загружен");
+      const a = S1.hashRecord({ b: 1, a: { y: 2, x: 1 } });
+      const b = S1.hashRecord({ a: { x: 1, y: 2 }, b: 1 });
+      need(a === b, "hashRecord зависит от порядка ключей");
+      need(a !== S1.hashRecord({ b: 1, a: { x: 1, y: 3 } }), "hashRecord не замечает изменение");
+      return "ok";
+    });
+
+    check("Синхронизация", "SyncStage1: normalizeSyncState на мусоре", () => {
+      const S1 = window.SyncStage1;
+      need(S1, "sync-stage1.js не загружен");
+      const normalized = S1.normalizeSyncState(null);
+      need(normalized.version === 1, "version");
+      need(normalized.hashes.flashcards && normalized.hashes.notes && normalized.hashes.errors, "hashes");
+      need(normalized.cursors.practice_attempts === "" && normalized.cursors.srs_events === "", "cursors");
+      garbage.forEach(value => S1.normalizeSyncState(clone(value === undefined ? null : value)));
+      const once = S1.normalizeSyncState({ hashes: { flashcards: { a: "1" } }, tombstones: { notes: { n1: 123 } } });
+      need(same(once, S1.normalizeSyncState(once)), "normalizeSyncState не идемпотентна");
+      return "ok";
+    });
+
+    check("Синхронизация", "Tombstones: pendingDeletes + метка времени", () => {
+      const S1 = window.SyncStage1;
+      need(S1, "sync-stage1.js не загружен");
+      const state = { pendingDeletes: { flashcards: [], notes: [], errors: [] }, sync: null };
+      S1.markDeleted(state, "notes", "n1", 1000);
+      need(state.pendingDeletes.notes.includes("n1"), "pendingDeletes не пополнился");
+      need(state.sync.tombstones.notes.n1 === 1000, "метка tombstone не записана");
+      S1.markDeleted(state, "notes", "n1", 500);
+      need(state.sync.tombstones.notes.n1 === 1000, "tombstone должен брать максимум времени");
+      const restored = S1.normalizeSyncState(state.sync);
+      need(restored.tombstones.notes.n1 === 1000, "tombstone потерян при нормализации");
+      S1.syncPendingTombstones(state);
+      need(state.sync.tombstones.notes.n1 === 1000, "syncPendingTombstones перезаписал время");
+      return "ok";
+    });
+
+    check("Синхронизация", "Курсор событий учитывает updated_at (tombstones)", () => {
+      const S1 = window.SyncStage1;
+      need(S1, "sync-stage1.js не загружен");
+      const rows = [
+        { created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" },
+        { created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-02-01T00:00:00.000Z" }
+      ];
+      const cursor = S1.maxUpdatedAt(rows);
+      need(cursor === "2026-02-01T00:00:00.000Z", "курсор должен брать updated_at, а не created_at");
+      return cursor;
+    });
+
+    check("Синхронизация", "SRS event: ts, идемпотентность, отбор мусора", () => {
+      const S1 = window.SyncStage1;
+      need(S1, "sync-stage1.js не загружен");
+      const event = S1.normalizeSrsEvent({ id: "e1", cardId: "c1", day: "2026-01-01", rating: "good" });
+      need(event && event.ts > 0, "ts не добавлен");
+      need(same(event, S1.normalizeSrsEvent(event)), "normalizeSrsEvent не идемпотентна");
+      need(S1.normalizeSrsEvent({ ...event, rating: "bad" }) === null, "неизвестная оценка должна отклоняться");
+      return "ts=" + event.ts;
+    });
+
+    check("Синхронизация", "События: дедупликация и повторный сбор", () => {
+      const S1 = window.SyncStage1;
+      need(S1, "sync-stage1.js не загружен");
+      const attemptA = { id: "a1", questionId: "q1", timestamp: "2026-01-01T10:00:00.000Z", correct: true };
+      const attemptB = { id: "a2", questionId: "q2", timestamp: "2026-01-02T10:00:00.000Z", correct: false };
+      const review = { id: "e1", cardId: "c1", day: "2026-01-01", rating: "good" };
+      const writing = { id: "w1", kind: "writing", timestamp: "2026-01-01T11:00:00.000Z", scores: { task: 3, coherence: 3, lexis: 3, grammar: 3 } };
+      const speaking = { id: "s1", kind: "speaking", timestamp: "2026-01-02T11:00:00.000Z", scores: { task: 3, coherence: 3, lexis: 3, grammar: 3 } };
+      const state = {
+        practice: { attempts: [attemptA, attemptA, attemptB] },
+        srs: { reviewEvents: [review, review] },
+        labs: { writing: [writing, writing], speaking: [speaking] }
+      };
+      const first = S1.collectEvents(state);
+      need(first.practice_attempts.length === 2, "попытки не дедуплицированы");
+      need(first.srs_events.length === 1, "reviewEvents не дедуплицированы");
+      need(first.lab_entries.length === 2, "lab_entries не дедуплицированы");
+      const second = S1.collectEvents(state);
+      need(same(first, second), "повторный сбор изменил набор событий");
+
+      const since = S1.eventTs("practice_attempts", attemptA);
+      const fresh = S1.selectEventsSince("practice_attempts", first.practice_attempts, since);
+      need(fresh.length === 1 && fresh[0].id === "a2", "selectEventsSince вернул не только новые события");
+      return "2 попытки, 1 SRS, 2 Labs";
+    });
+
+    check("Синхронизация", "mergeRecords: tombstone удаляет, локальная правка побеждает", () => {
+      const S1 = window.SyncStage1;
+      need(S1, "sync-stage1.js не загружен");
+      const local = [{ id: "a", t: "local" }, { id: "b", t: "local" }];
+      const cloud = [
+        { legacy_id: "a", data: { id: "a", t: "cloud" }, deleted_at: null },
+        { legacy_id: "b", data: { id: "b", t: "cloud" }, deleted_at: "2026-01-01T00:00:00.000Z" }
+      ];
+      const merged = S1.mergeRecords(local, cloud, "notes", new Set());
+      need(merged.length === 1 && merged[0].id === "a", "tombstone не удалил запись b");
+      need(merged[0].t === "cloud", "без локальной правки должна победить облачная версия");
+      const dirty = S1.mergeRecords(local, cloud, "notes", new Set(["a"]));
+      need(dirty.length === 1 && dirty[0].t === "local", "локальная правка должна побеждать");
+      return "ok";
+    });
+
+    check("Синхронизация", "applyRemoteEvents: SRS идемпотентно", () => {
+      const S1 = window.SyncStage1;
+      need(S1, "sync-stage1.js не загружен");
+      const state = { srs: { dailyNewLimit: 10, reviewEvents: [], session: null, updatedAt: 0 } };
+      const rows = [{ legacy_id: "e1", data: { id: "e1", cardId: "c1", day: "2026-01-01", rating: "good" }, created_at: "2026-01-01T00:00:00.000Z", deleted_at: null }];
+      need(S1.applyRemoteEvents(state, "srs_events", rows) === true, "изменение не применено");
+      S1.applyRemoteEvents(state, "srs_events", rows);
+      need(state.srs.reviewEvents.length === 1, "remote SRS event продублирован");
+      need(state.srs.reviewEvents[0].ts > 0, "remote SRS event без ts");
+      return "ok";
+    });
+
+    check("Синхронизация", "syncSettingsPayload: без тяжёлых массивов", () => {
+      if (typeof syncSettingsPayload !== "function") return warn("Функция недоступна вне index.html");
+      const payload = syncSettingsPayload();
+      need(payload.srs && !Object.prototype.hasOwnProperty.call(payload.srs, "reviewEvents"), "srs.reviewEvents остался в настройках");
+      need(payload.practice && !Object.prototype.hasOwnProperty.call(payload.practice, "attempts"), "practice.attempts остались в настройках");
+      need(payload.labs && !Object.prototype.hasOwnProperty.call(payload.labs, "writing") && !Object.prototype.hasOwnProperty.call(payload.labs, "speaking"), "labs.writing/speaking остались в настройках");
+      need(payload.labs && payload.labs.drafts && typeof payload.labs.drafts === "object", "черновики Labs должны остаться");
+      need(payload.practice && payload.practice.selection && typeof payload.practice.selection === "object", "selection должна остаться");
+      return "ok";
+    });
+
+    check("Синхронизация", "supabaseStore: контракт tombstones / events", () => {
+      const store = window.supabaseStore;
+      if (!store) return warn("supabase-store.js не загружен");
+      need(typeof store.saveEvents === "function", "нет saveEvents");
+      need(typeof store.markDeleted === "function", "нет markDeleted");
+      need(typeof store.deleteMissingRecords !== "function", "опасный deleteMissingRecords всё ещё доступен");
+      need(typeof store.getSession === "function", "нет getSession");
+      return "ok";
+    });
+
+// ---------- Смоук-тесты интерфейса ----------
     ["grammar", "vocabulary", "use-of-english", "reading", "writing", "listening", "all"].forEach(category => {
       check("Интерфейс", "Practice: рендер категории " + category, () => {
         const root = hidden();
