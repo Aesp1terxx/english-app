@@ -38,6 +38,35 @@
     }
   }
 
+  // ===== Reading & Listening: сегменты и разбор =====
+  const SUBSKILLS = {
+    gist: "общая идея",
+    detail: "детали",
+    inference: "вывод",
+    attitude: "отношение автора",
+    reference: "ссылки и связи",
+    vocab: "слова в контексте"
+  };
+
+  // Делит passage / audio на сегменты-предложения (для разбора по сегментам).
+  // Не используйте в текстах десятичные дроби и сокращения с точкой (p.m., Mr.).
+  function splitSegments(text) {
+    const source = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+    if (!source) return [];
+    return (source.match(/[^.!?]+(?:[.!?]+["')\]]*|$)/g) || []).map(part => part.trim()).filter(Boolean);
+  }
+
+  function validateEvidence(question) {
+    const count = splitSegments(question.passage || question.audio || "").length;
+    if (!Array.isArray(question.evidence) || !question.evidence.length || !count ||
+        question.evidence.some(index => !Number.isInteger(index) || index < 0 || index >= count)) {
+      throw new Error("Invalid evidence segments in question: " + question.id);
+    }
+    if (question.subskill !== undefined && !Object.prototype.hasOwnProperty.call(SUBSKILLS, question.subskill)) {
+      throw new Error("Unknown subskill in question: " + question.id);
+    }
+  }
+
   function getQuestions() {
     const questions = new Set();
     return getTopics().flatMap(item => {
@@ -62,6 +91,7 @@
           throw new Error("orderFree must be boolean: " + question.id);
         }
         if (question.slang !== undefined) validateSlang(question);
+        if (question.evidence !== undefined) validateEvidence(question);
         questions.add(question.id);
         return {
           ...question,
@@ -380,6 +410,21 @@
     };
   }
 
+  // Точность по подтипам навыков Reading/Listening (gist / detail / inference ...).
+  function getSubskillStats(stateValue) {
+    const state = normalizeState(stateValue);
+    const map = new Map();
+    state.attempts.forEach(attempt => {
+      if (!attempt.subskill || !Object.prototype.hasOwnProperty.call(SUBSKILLS, attempt.subskill)) return;
+      const key = attempt.category + ":" + attempt.subskill;
+      const item = map.get(key) || { category: attempt.category, subskill: attempt.subskill, label: SUBSKILLS[attempt.subskill], total: 0, correct: 0 };
+      item.total += 1;
+      if (attempt.correct) item.correct += 1;
+      map.set(key, item);
+    });
+    return [...map.values()].map(item => ({ ...item, accuracy: Math.round(item.correct / item.total * 100) }));
+  }
+
   function escapeHtml(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, character => ({
       "&": "&amp;",
@@ -578,6 +623,7 @@
       topicTitle: question.topicTitle,
       level: question.level,
       type: question.type,
+      subskill: question.subskill || "",
       prompt: question.prompt,
       userAnswer: response,
       correctAnswer: question.displayAnswer || question.answer,
@@ -659,6 +705,7 @@
       <p><b>Правильный ответ:</b> ${escapeHtml(record.correctAnswer)}</p>
       <p><b>Объяснение:</b> ${escapeHtml(record.explanation)}</p>
       <p><b>Типичная ошибка:</b> ${escapeHtml(record.mistakeReason)}</p>
+      ${active && active.question ? segmentAnalysis(active.question) : ""}
       ${slangFeedback(record)}
       <button class="p pe-next" type="button" data-pe-action="next">Следующее задание</button>
     </section>`;
@@ -706,17 +753,59 @@
     return `${passage}${audio}${plaque}${prompt}${label}<form data-pe-form>${control}<button class="p pe-submit" type="submit">Проверить ответ</button></form>`;
   }
 
-  function playAudio() {
-    const status = active.root.querySelector("#pe-audio-status");
-    if (!("speechSynthesis" in window)) {
+  function speak(text, status, message) {
+    if (!("speechSynthesis" in window) || typeof window.SpeechSynthesisUtterance !== "function") {
       if (status) status.textContent = "Синтез речи недоступен. Открой текст.";
       return;
     }
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(active.question.audio);
+    const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "en-GB";
+    utterance.rate = active.rate || 1;
     window.speechSynthesis.speak(utterance);
-    if (status) status.textContent = "Аудио воспроизводится.";
+    if (status) status.textContent = message || "Аудио воспроизводится.";
+  }
+
+  function playAudio() {
+    speak(active.question.audio, active.root.querySelector("#pe-audio-status"));
+  }
+
+  function playSegment(index) {
+    const segments = splitSegments(active.question.audio || active.question.passage || "");
+    if (!segments[index]) return;
+    speak(segments[index], active.root.querySelector("#pe-audio-status"), "Фрагмент " + (index + 1) + " воспроизводится.");
+  }
+
+  // Разметка аудио-блока (ранее вызывалась, но не была объявлена).
+  function audioControls() {
+    const rate = String(active.rate || 1);
+    const speeds = [["0.8", "0.8×"], ["1", "1×"], ["1.15", "1.15×"]];
+    return `<div class="pe-audio" role="group" aria-label="Аудио">
+      <div class="row">
+        <button type="button" class="p" data-pe-action="play">▶ Слушать</button>
+        <label class="m">Скорость <select data-pe-rate aria-label="Скорость речи">${speeds.map(([value, label]) =>
+          `<option value="${value}"${rate === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <button type="button" data-pe-action="transcript">Показать / скрыть текст</button>
+      </div>
+      <p id="pe-audio-status" class="m" role="status" aria-live="polite"></p>
+      <div id="pe-transcript" class="practice-passage" hidden>${escapeHtml(active.question.audio)}</div>
+    </div>`;
+  }
+
+  // Разбор по сегментам: подсвечивает, где в тексте находится ответ.
+  function segmentAnalysis(question) {
+    const source = question.passage || question.audio;
+    if (!source || !Array.isArray(question.evidence)) return "";
+    const segments = splitSegments(source);
+    const evidence = new Set(question.evidence);
+    const numbers = [...evidence].sort((a, b) => a - b).map(index => index + 1).join(", ");
+    const skill = question.subskill ? " Навык: " + SUBSKILLS[question.subskill] + "." : "";
+    const canPlay = Boolean(question.audio);
+    return `<div class="pe-segments"><h4>Разбор по сегментам</h4>
+      <p class="m">Ответ опирается на ${evidence.size > 1 ? "сегменты" : "сегмент"} ${numbers}.${skill}</p>
+      <ol class="pe-segment-list">${segments.map((text, index) =>
+        `<li class="${evidence.has(index) ? "pe-seg-hit" : ""}">${escapeHtml(text)}${evidence.has(index) ? ' <span class="pill">ответ здесь</span>' : ""}${canPlay ? ` <button type="button" data-pe-seg="${index}" aria-label="Прослушать сегмент ${index + 1}">▶</button>` : ""}</li>`
+      ).join("")}</ol></div>`;
   }
 
   function toggleTranscript() {
@@ -809,6 +898,11 @@
   }
 
   function handleChange(event) {
+    const rate = event.target.closest("[data-pe-rate]");
+    if (rate) {
+      active.rate = Number(rate.value) || 1;
+      return;
+    }
     const control = event.target.closest("[data-pe-setting]");
     if (!control) return;
     updateSelection(active.state, control.dataset.peSetting, control.value, active);
@@ -861,6 +955,11 @@
       resetCurrent();
       render();
       if (typeof window.navigateSection === "function") window.navigateSection("practice", target === "all" ? "mixed" : target);
+      return;
+    }
+    const segmentButton = event.target.closest("[data-pe-seg]");
+    if (segmentButton) {
+      playSegment(Number(segmentButton.dataset.peSeg));
       return;
     }
     const aiButton = event.target.closest("[data-pe-ai]");
@@ -939,6 +1038,7 @@ const button = event.target.closest("[data-pe-action]");
       feedback: null,
       draft: null,
       reveal: false,
+      rate: 1,
       deferred: new Set()
     };
     if (!ROOTS.has(root)) {
@@ -977,6 +1077,10 @@ const button = event.target.closest("[data-pe-action]");
     getMistakes,
     getMistakeHistory,
     getAnalytics,
-    getQuestions
+    getQuestions,
+    getTopics,
+    splitSegments,
+    getSubskillStats,
+    SUBSKILLS
   };
 })();

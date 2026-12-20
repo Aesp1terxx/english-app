@@ -74,6 +74,14 @@ textarea,input{width:100%;font:inherit;color:var(--ink);background:transparent;b
 .choice-list button.correct{border-color:#4f8d62;background:color-mix(in srgb,#4f8d62 16%,var(--card))}
 .choice-list button.incorrect{border-color:#b65b50;background:color-mix(in srgb,#b65b50 14%,var(--card))}
 .practice-passage{font-size:17px;line-height:1.75}
+.pe-audio{display:grid;gap:6px;margin:8px 0}.pe-segments{margin-top:12px;padding-top:8px;border-top:1px solid var(--line)}.pe-segment-list{padding-left:22px;display:grid;gap:6px}.pe-segment-list li{padding:6px 10px;border-radius:12px}.pe-seg-hit{background:color-mix(in srgb,var(--acc) 26%,transparent);border:1px solid var(--acc)}
+.lab-shell{display:grid;gap:12px;min-width:0}.lab-shell .c{margin:0}.lab-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}.lab-tabs{display:flex;gap:6px;flex-wrap:wrap}.lab-tabs button.on{background:var(--acc);border-color:var(--acc);color:var(--ai,#1f261d);font-weight:650}
+.lab-prompt{font-size:17px;line-height:1.6}.lab-meta{margin:6px 0}.lab-points{padding-left:20px;margin:6px 0}.lab-bar{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.lab-timer{font:700 34px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:8px 14px;border:1px solid var(--line);border-radius:16px;min-width:110px;text-align:center}.lab-timer.low{border-color:#c28a2b;color:#8a5a00}.lab-timer.over{border-color:#b65b50;color:#b65b50}
+.lab-chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.lab-chip{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:13px}.lab-chip.ok{border-color:#4f8d62}.lab-chip.warn{border-color:#c28a2b}
+.lab-scale{border:1px solid var(--line);border-radius:16px;margin:8px 0;padding:8px 12px}.lab-score-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.lab-score-row button{min-width:42px}.lab-score-row button.on{background:var(--acc);border-color:var(--acc);color:var(--ai,#1f261d);font-weight:700}
+.lab-issues{list-style:none;padding:0;display:grid;gap:8px}.lab-issue{padding:8px 10px;border:1px solid var(--line);border-radius:14px}.lab-total{font-size:20px;margin:6px 0}
+@media (prefers-reduced-motion:reduce){.lab-timer{transition:none}}
 .settings-theme-slot{margin-top:12px}
 .out{white-space:pre-wrap;background:rgba(143,165,139,.18);border-radius:16px;padding:10px;margin-top:8px}
 details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
@@ -170,6 +178,10 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <script src="library-content.js"></script>
 <script src="library-engine.js"></script>
 <script src="material-generator.js"></script>
+<script src="reading-listening-content.js"></script>
+<script src="labs-content.js"></script>
+<script src="labs-engine.js"></script>
+<script src="self-test.js"></script>
 
 
 <script>
@@ -190,7 +202,7 @@ const LEGACY_ROUTES=Object.assign(Object.create(null),{today:["dashboard",null],
 const SW=[["because",["since","as","given that","due to (+noun)"],"Since it was late, we left."],["I think",["In my opinion","As far as I’m concerned","I’d say","It seems to me that"],"In my opinion, it’s too risky."],["but",["however","although","even though","whereas","yet"],"Although it was cheap, I didn’t buy it."],["very",["extremely","incredibly","really (+adj)","pretty"],"The film was incredibly boring."],["good",["great","excellent","impressive","worthwhile","decent"],"It was a really worthwhile trip."],["bad",["awful","terrible","disappointing","poor"],"The service was disappointing."],["a lot of",["plenty of","loads of","a great deal of","numerous (+plural)"],"There’s plenty of time."],["and then",["after that","afterwards","eventually","the next thing I knew"],"Eventually, we found a taxi."],["I don’t know",["I’m not sure","I have no idea","It’s hard to say","I haven’t made up my mind"],"It’s hard to say, to be honest."],["interesting",["fascinating","thought-provoking","engaging","intriguing"],"It was a fascinating story."]];
 const LINK=["On the one hand… on the other hand","As a result","For instance","To be honest","What I mean is","That said","In addition","Mind you","As far as I can tell","The main reason is that","Having said that","Come to think of it"];
 const TOP=["A time you changed your mind","Your ideal weekend","Technology: help or harm?","A difficult decision","Living in a city vs. a village","A skill you’d like to learn","A memorable trip","Social media and teenagers"];
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 let S={schemaVersion:1,cards:[],errors:[],notes:[],practice:{},theme:"bento",tab:"dashboard"},ref=null,tmr,ses=null,activeUser=null;
 const $=s=>document.querySelector(s),themePanel=document.getElementById("theme"),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
 function getThemeParking(){
@@ -375,6 +387,7 @@ function migrateAppSrsState() {
   S.library = LibraryEngine.normalizeLibrary(S.library);
   S.userPacks = MaterialGenerator.normalizeUserPacks(S.userPacks);
   MaterialGenerator.registerUserPacks(S.userPacks);
+  S.labs = window.LabsEngine ? LabsEngine.normalizeLabs(S.labs) : (S.labs || {});
   S.pendingDeletes = normalizePendingDeletes(S.pendingDeletes);
   S.schemaVersion = SCHEMA_VERSION;
 }
@@ -396,7 +409,8 @@ function syncSettingsPayload() {
     pendingDeletes: S.pendingDeletes,
     diagnostic: S.diagnostic,
     library: S.library,
-    userPacks: S.userPacks
+    userPacks: S.userPacks,
+    labs: S.labs
   };
 }
 
@@ -1057,6 +1071,13 @@ function vSlang(){
 }
 const PRACTICE_VIEW_CATEGORIES={grammar:"grammar",vocabulary:"vocabulary",mixed:"all","error-review":"all","use-of-english":"use-of-english",reading:"reading",writing:"writing",listening:"listening"};
 
+function mountLab(kind){
+  if(!window.LabsEngine)return;
+  let root=$("#lab-root");
+  if(!root){$("#v").insertAdjacentHTML("afterbegin",'<div id="lab-root"></div>');root=$("#lab-root")}
+  const options={state:S.labs,onSave(state){S.labs=LabsEngine.normalizeLabs(state);save()},addError:(w,r,u,t)=>addErr(w,r,u,t),openTopic:openPracticeTopic};
+  if(kind==="writing")LabsEngine.mountWriting(root,options);else LabsEngine.mountSpeaking(root,options);
+}
 function vPractice(){
   if(S.subview==="diagnostic"){
     $("#v").innerHTML='<div id="diagnostic-root"></div>';
@@ -1067,7 +1088,8 @@ function vPractice(){
     return;
   }
   if(S.subview==="inbox"){vErrorReview();return}
-  if(S.subview==="speaking"){vSpeak();return}
+  if(S.subview==="speaking"){vSpeak();mountLab("speaking");return}
+  if(S.subview==="writing"&&window.LabsEngine){$("#v").innerHTML='<div id="lab-root"></div>';mountLab("writing");return}
   $("#v").innerHTML=slangBanner()+'<div id="practice-root"></div>';
   PracticeEngine.mount($("#practice-root"),{
     state:S.practice,
@@ -1095,13 +1117,17 @@ function progressSkills(){
   const score=category=>{const topics=practice.topics.filter(topic=>topic.category===category),total=topics.reduce((sum,topic)=>sum+topic.total,0),correct=topics.reduce((sum,topic)=>sum+topic.correct,0);return{total,value:total?Math.round(correct/total*100):null}};
   const vocab=score("vocabulary"),grammar=score("grammar"),vocabValue=vocab.value!=null?vocab.value:(S.cards.length?Math.round(stats.successRate):null);
   const practiceDetail=(category,label)=>{const s=score(category);return s.total?`${s.total} answers in Practice`:`No ${label} practice answers recorded`};
+  const labValue=(kind,fallback)=>{const x=window.LabsEngine?LabsEngine.getSummary(S.labs,kind):null;return x&&x.count?x.percent:fallback};
+  const labDetail=(kind,fallback)=>{const x=window.LabsEngine?LabsEngine.getSummary(S.labs,kind):null;return x&&x.count?`${x.count} работ в Lab · среднее ${x.avgTotal}/20 за последние 5`:fallback};
+  const subskillDetail=(category,fallback)=>{const rows=PracticeEngine.getSubskillStats(S.practice).filter(row=>row.category===category&&row.total>=3).sort((a,b)=>a.accuracy-b.accuracy);return rows.length?`${fallback} · слабее всего: ${rows[0].label} (${rows[0].accuracy}%)`:fallback};
   const skills=[
     ["Vocabulary",vocabValue,vocab.total?`${vocab.total} Practice answers · ${counts.due} flashcards due`:S.cards.length?`${stats.correct} successful SRS reviews of ${stats.total} · ${counts.due} due`:"No vocabulary history recorded"],
     ["Grammar",grammar.value,grammar.total?`${grammar.total} practice answers · ${errors} legacy mistake${errors===1?"":"s"}`:"No grammar practice answers recorded"],
     ["Use of English",score("use-of-english").value,practiceDetail("use-of-english","Use of English")],
-    ["Reading",score("reading").value,practiceDetail("reading","Reading")],
-    ["Writing",score("writing").value,practiceDetail("writing","Writing")],
-    ["Listening",score("listening").value,practiceDetail("listening","Listening")]
+    ["Reading",score("reading").value,subskillDetail("reading",practiceDetail("reading","Reading"))],
+    ["Writing",labValue("writing",score("writing").value),labDetail("writing",practiceDetail("writing","Writing"))],
+    ["Listening",score("listening").value,subskillDetail("listening",practiceDetail("listening","Listening"))],
+    ["Speaking",labValue("speaking",null),labDetail("speaking","Нет ответов в Speaking Lab")]
   ];
   $("#v").innerHTML=`<div class="c"><h2>Skills at a glance</h2><p class="m">Scores use recorded Practice answers. Writing is self-assessed against a checklist.</p><div class="analytics-list">${skills.map(([label,value,detail])=>`<div><div class="analytics-line"><b>${label}</b><div class="bar"><i style="width:${value||0}%"></i></div><span>${value==null?"—":value+"%"}</span></div><div class="m">${detail}</div></div>`).join("")}</div><p class="m">Flashcard review history: ${stats.correct} successful of ${stats.total} events. Practice level: ${practice.currentLevel}.</p></div>`;
 }
@@ -1154,6 +1180,7 @@ function vSettings(){
   $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Account</h2><p class="m">Signed in as</p><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Sign out</button>':'<button class="p" id="show-sign-in">Sign in</button>'}<p id="account-status" class="m" role="status"></p></section>
   <section class="c"><h2>Slang Mode</h2><p class="m">Выключен по умолчанию. Когда включён, в Practice появляется плашка Learn Slang, а раздел Learn получает разговорный словарь с пояснениями. Формальные задания не меняются.</p><p><b>Статус:</b> ${on?"включён":"выключен"}</p><button id="slang-toggle" class="${on?"s":"p"}" aria-pressed="${on}">${on?"Выключить Slang Mode":"Включить Slang Mode"}</button></section>
   <section class="c"><h2>Данные и резервные копии</h2><p class="m">Копия содержит все данные приложения (ключ eng), фон (eng-wall) и прогресс Practice. Импорт заменяет текущие данные; перед заменой автоматически скачивается копия текущих.</p><div class="row"><button class="p" id="backup-export">Экспорт данных (JSON)</button><button id="backup-import-btn">Импорт данных</button><button id="mistakes-csv">Ошибки (CSV)</button></div><input type="file" id="backup-file" accept="application/json,.json" hidden><p id="backup-status" class="m" role="status" aria-live="polite"></p><p class="m" id="persist-status"></p></section>
+  <section class="c"><h2>Диагностика приложения</h2><p class="m">Проверяет контент (задания, ответы, юниты), миграции данных и ключевые экраны. Ничего не меняет в твоих данных.</p><div class="row"><button id="selftest-run">Проверить приложение</button></div><div id="selftest-out" aria-live="polite"></div></section>
   <section class="c"><h2>Learning preferences</h2>`;
     const themeSlot=$("#settings-theme-slot");
   if(themeSlot&&themePanel){themeSlot.append(themePanel);themePanel.hidden=false}
@@ -1165,6 +1192,7 @@ const bExp=$("#backup-export");if(bExp)bExp.onclick=()=>exportBackup();
 const bImpBtn=$("#backup-import-btn");if(bImpBtn)bImpBtn.onclick=()=>$("#backup-file").click();
 const bFile=$("#backup-file");if(bFile)bFile.onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)importBackup(f)};
 const csvBtn=$("#mistakes-csv");if(csvBtn)csvBtn.onclick=()=>exportMistakesCsv();
+const stBtn=$("#selftest-run");if(stBtn)stBtn.onclick=()=>{if(window.SelfTest)SelfTest.render($("#selftest-out"))};
 const ps=$("#persist-status");if(ps)ps.textContent=persistState==="granted"?"Хранилище браузера защищено от автоматической очистки.":"Браузер может очистить локальные данные при нехватке места. Регулярно экспортируй копию.";
 }
 $("#nav").onclick=e=>{const button=e.target.closest("[data-k]"),key=button&&button.dataset.k;if(isValidTab(key))navigateSection(key,DEFAULT_VIEWS[key]||"")};
@@ -1397,7 +1425,7 @@ requestPersistentStorage();
       } else {
         const localCards=S.cards,localNotes=S.notes,localErrors=S.errors;
          const localSrs=S.srs,localPending=S.pendingDeletes,localPractice=S.practice,localDiagnostic=S.diagnostic;
-         const localLibrary=S.library,localUserPacks=S.userPacks;
+         const localLibrary=S.library,localUserPacks=S.userPacks,localLabs=S.labs;
         S.pendingDeletes=mergePendingDeletes(localPending,settings&&settings.pendingDeletes);
         const withoutPending=(rows,table)=>rows.filter(row=>!S.pendingDeletes[table].includes(String(row.data.id)));
         S.cards=mergeRecords(localCards.filter(card=>!S.pendingDeletes.flashcards.includes(String(card.id))),withoutPending(cards,"flashcards"),"flashcards").map(migrateCardSrs);
@@ -1412,6 +1440,7 @@ requestPersistentStorage();
         S.diagnostic=DiagnosticEngine.mergeProfiles(localDiagnostic,settings&&settings.diagnostic);
         S.library=LibraryEngine.mergeLibrary(localLibrary,settings&&settings.library);
         S.userPacks=MaterialGenerator.mergeUserPacks(localUserPacks,settings&&settings.userPacks);
+        S.labs=LabsEngine.mergeLabs(localLabs,settings&&settings.labs);
 
        migrateAppSrsState();
         save();
