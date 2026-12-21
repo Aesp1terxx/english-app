@@ -32,6 +32,7 @@
       ],
       tasks: ["tenses"]
     },
+
     {
       id: "b1-conditionals",
       level: "B1",
@@ -197,6 +198,111 @@
         { w: "in particular", t: "в частности", ex: "I like fruit, apples in particular." }
       ],
       tasks: ["articles-advanced"]
+    }
+        ,
+    {
+      id: "b1-passive-voice",
+      level: "B1",
+      title: "Страдательный залог (Passive Voice)",
+      theory: {
+        rules: [
+          "Passive Voice = нужная форма глагола to be + V3 (Past Participle).",
+          "Используется, когда важнее само действие или его результат, а не исполнитель.",
+          "Указать исполнителя можно с помощью предлога by: The book was written by Orwell."
+        ],
+        examples: [
+          "The first modern Olympic Games were held in 1896.",
+          "The road is being repaired this week.",
+          "The results announced yesterday. ✗  /  The results were announced yesterday. ✓"
+        ]
+      },
+      vocab: [
+        { w: "hold an event", t: "проводить мероприятие", ex: "The festival is held every summer." },
+        { w: "announce", t: "объявлять", ex: "The winners were announced yesterday." },
+        { w: "repair", t: "ремонтировать", ex: "Our car is being repaired at the moment." },
+        { w: "deliver", t: "доставлять", ex: "The parcel was delivered this morning." },
+        { w: "invent", t: "изобретать", ex: "The telephone was invented in the 19th century." },
+        { w: "publish", t: "публиковать", ex: "Her first novel was published last year." }
+      ],
+      tasks: ["passive-voice"]
+    },
+    {
+      id: "b1-gerund-infinitive",
+      level: "B1",
+      title: "Герундий и инфинитив (-ing vs to + V)",
+      theory: {
+        rules: [
+          "Герундий (-ing) ставится после enjoy, avoid, mind, suggest, finish и после любых предлогов.",
+          "Инфинитив с to ставится после decide, want, hope, plan, promise, agree.",
+          "В конструкции look forward to слово to — предлог, поэтому дальше идёт глагол с -ing."
+        ],
+        examples: [
+          "Maya enjoys reading novels before bed.",
+          "Leo decided to apply for the course.",
+          "We look forward to meeting your team. ✓  /  look forward to meet ✗"
+        ]
+      },
+      vocab: [
+        { w: "avoid", t: "избегать", ex: "Try to avoid driving during rush hour." },
+        { w: "regret", t: "сожалеть о сделанном", ex: "She regretted not attending the lecture." },
+        { w: "look forward to", t: "ждать с нетерпением", ex: "I look forward to hearing from you." },
+        { w: "suggest", t: "предлагать", ex: "He suggested taking a taxi." },
+        { w: "manage to", t: "суметь, справиться", ex: "We managed to catch the last train." },
+        { w: "pretend", t: "притворяться", ex: "He pretended not to notice the mistake." }
+      ],
+      tasks: ["gerund-infinitive"]
+    },
+    {
+      id: "b1-modal-verbs",
+      level: "B1",
+      title: "Модальные глаголы (must, have to, needn't)",
+      theory: {
+        rules: [
+          "must — строгая обязанность или правило; mustn't — строгий запрет.",
+          "don't have to — отсутствие необходимости (не обязательно, но можно).",
+          "needn't have + V3 — действие совершили, но оно оказалось ненужным."
+        ],
+        examples: [
+          "Visitors must show their ID at reception.",
+          "You don't have to bring food; lunch is provided.",
+          "You needn't have bought milk; there is plenty in the fridge."
+        ]
+      },
+      vocab: [
+        { w: "compulsory", t: "обязательный", ex: "Wearing a helmet is compulsory here." },
+        { w: "optional", t: "необязательный", ex: "Attendance at the lecture is optional." },
+        { w: "prohibit", t: "запрещать", ex: "Smoking is strictly prohibited inside." },
+        { w: "plenty of", t: "много, предостаточно", ex: "There is plenty of time before the flight." },
+        { w: "permission", t: "разрешение", ex: "You must ask for permission before leaving." },
+        { w: "necessary", t: "необходимый", ex: "It wasn't necessary to book a taxi." }
+      ],
+      tasks: ["modal-verbs"]
+    },
+    {
+      id: "b1-articles-prepositions",
+      level: "B1",
+      title: "Базовые артикли и предлоги",
+      theory: {
+        rules: [
+          "Артикль a / an выбирается по первому звуку слова: an architect, an hour, a university.",
+          "После глагола discuss предлог about не ставится: discuss the plan.",
+          "Устойчивые предлоги: arrive at (станция/платформа), interested in, good at."
+        ],
+        examples: [
+          "My cousin is an architect.",
+          "Our train arrives at Platform 4.",
+          "We discussed the new schedule. ✓  /  discussed about ✗"
+        ]
+      },
+      vocab: [
+        { w: "architect", t: "архитектор", ex: "She works as an architect in London." },
+        { w: "schedule", t: "расписание, график", ex: "We discussed the new schedule after lunch." },
+        { w: "platform", t: "платформа", ex: "The train leaves from Platform 4." },
+        { w: "marine life", t: "морская фауна и флора", ex: "Ella is interested in learning about marine life." },
+        { w: "receipt", t: "чек, квитанция", ex: "Keep your receipt in case you need a refund." },
+        { w: "colleague", t: "коллега", ex: "I discussed the issue with a colleague." }
+      ],
+      tasks: ["articles-prepositions"]
     }
   ];
 })();

@@ -614,7 +614,6 @@ async function syncToCloud() {
   }
 
   cloudSyncRunning = true;
-  cloudDirty = false;
 
   try {
     const store = window.supabaseStore;
@@ -638,6 +637,7 @@ async function syncToCloud() {
       S.sync.settingsHash = settingsHash;
     }
 
+    cloudDirty = false;
     saveLocalState();
     cloudSyncError = false;
   } catch (error) {
@@ -1391,10 +1391,23 @@ async function importBackup(file){
   }
   if(!confirm("Заменить текущие данные данными из копии? Сначала будет скачана копия текущих данных."))return;
   downloadFile(`english-b2-before-import-${dayKey()}.json`,"application/json",JSON.stringify(buildBackup(),null,2));
-  S={...S,...incoming,pendingDeletes:emptyPendingDeletes()};
+   if(!confirm("Заменить текущие данные данными из копии? Сначала будет скачана копия текущих данных."))return;
+  downloadFile(`english-b2-before-import-${dayKey()}.json`,"application/json",JSON.stringify(buildBackup(),null,2));
+  S={
+    ...S,
+    ...incoming,
+    pendingDeletes:emptyPendingDeletes(),
+    sync:window.SyncStage1?SyncStage1.normalizeSyncState(null):{}
+  };
   migrateAppSrsState();
   try{if(parsed.data["eng-wall"])localStorage.setItem("eng-wall",parsed.data["eng-wall"])}catch(e){}
-  save();
+  saveLocalState();
+  if(activeUser){
+    cloudSyncReady=false;
+    cloudSnapshotReady=false;
+    location.reload();
+    return;
+  }
   theme();
   show();
   const msg=`Импорт выполнен: карточек ${S.cards.length}, заметок ${S.notes.length}, ошибок ${S.errors.length}.`;

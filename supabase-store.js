@@ -127,7 +127,7 @@
       return new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString();
     },
 
-    async getRecords(table, options = {}) {
+        async getRecords(table, options = {}) {
       this.checkTable(table);
 
       const isEvent = this.eventTables.includes(table);
@@ -144,13 +144,17 @@
 
         if (options && options.since) {
           // updated_at, not created_at: a tombstone changes an existing row.
-          query = query.gte("updated_at", options.since);
+          query = query
+            .gte("updated_at", options.since)
+            .order("updated_at", { ascending: true })
+            .order("id", { ascending: true });
+        } else {
+          query = query
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true });
         }
 
-        const { data, error, count } = await query
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(offset, offset + pageSize - 1);
+        const { data, error, count } = await query.range(offset, offset + pageSize - 1);
 
         if (error) throw error;
         if (!Array.isArray(data)) {
@@ -189,6 +193,7 @@
 
       return records;
     },
+
 
     async saveRecords(table, records) {
       this.checkTable(table);
