@@ -44,7 +44,7 @@ const end=()=>{s.classList.add("out");setTimeout(()=>s.remove(),350)};setTimeout
 </aside>
 <div class="app-main">
   <header class="app-topbar">
-    <div class="app-topbar-copy"><h1 id="section-title">Dashboard</h1><p id="section-description"></p></div>
+    <div class="app-topbar-copy"><h1 id="section-title">Dashboard</h1><p id="section-description"></p></div><select id="lang-switch" aria-label="Язык и уровень"></select>
     <button id="gear" class="icon-button" aria-label="Настройки и оформление">⚙</button>
   </header>
   <div id="storage-banner" class="c" role="alert" hidden><b>Не удалось сохранить данные на устройстве.</b> Закончилось место в хранилище браузера. Экспортируй копию в Settings и освободи место. Пока изменения остаются только в текущей сессии.</div>
@@ -81,10 +81,13 @@ const end=()=>{s.classList.add("out");setTimeout(()=>s.remove(),350)};setTimeout
 <script src="reading-listening-content.js"></script>
 <script src="labs-content.js"></script>
 <script src="labs-engine.js"></script>
+<script src="lang.js"></script>
 <script src="sync-stage1.js"></script>
 <script src="self-test.js"></script>
+<script type="module" src="onboarding.js"></script>
 <script>(()=>{const root=document.getElementById("v");const draw=()=>{const card=root.querySelector(".dt-card");if(!card||card.querySelector(".ring"))return;
 const p=+card.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")||0;
+const title=card.querySelector("#dt-title");if(title)title.textContent=`Тренировка дня · ${Math.round((S.daily.goalSec||600)/60)} минут`;
 card.insertAdjacentHTML("afterbegin",`<svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle class="v" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${p} 100" opacity="${p?1:0}"/><text x="50" y="58" text-anchor="middle">${p}%</text></svg>`)};
 new MutationObserver(draw).observe(root,{childList:true,subtree:true});draw()})()</script>
 
@@ -241,7 +244,9 @@ function syncSettingsPayload() {
     pendingDeletes: S.pendingDeletes,
     diagnostic: S.diagnostic,
     library: S.library,  
-    daily: S.daily,
+    daily: LangStore.dailyFor(S, "en"),
+    dailyByLang: { ...S.dailyByLang, [S.activeLang]: S.daily },
+    activeLang: S.activeLang, levels: S.levels, onboardingDone: S.onboardingDone, profile: S.profile,
     userPacks: S.userPacks,
     srs: {
       dailyNewLimit: srs.dailyNewLimit,
@@ -313,6 +318,7 @@ function mergeRecords(localRecords, cloudRows, table, localDirty) {
 }
 
 function saveLocalState() {
+  LangStore.stamp(S);
   try {
     localStorage.setItem("eng", JSON.stringify(S));
     storageError = false;
@@ -376,7 +382,7 @@ async function syncLabTombstones(store) {
 }
 
 async function syncBaseRecords(store) {
-  for (const [table, records] of syncBaseTables()) {
+  for (const [table, records] of syncBaseTables().map(([t, r]) => [t, LangStore.all(S, t === "flashcards" ? "cards" : t, r)])) {
     const dirtyIds = SyncStage1.dirtyRecordIds(S.sync, table, records);
     if (!dirtyIds.length) continue;
 
@@ -399,6 +405,7 @@ async function pullEventTables(store) {
     if (cursor) S.sync.cursors[table] = cursor;
     if (changed) migrateAppSrsState();
   }
+  if (!S.langJoined) LangStore.split(S);
 }
 
 async function pushEventTables(store, force) {
@@ -526,6 +533,7 @@ function show(){
   nav();
   renderSectionHeader();
   const views=Object.assign(Object.create(null),{dashboard:vDashboard,learn:vLearn,practice:vPractice,vocabulary:vVocabulary,progress:vProgress,coach:vCoach,settings:vSettings});
+LangStore.guard(views);
   views[S.tab]();
   theme();
 }
@@ -539,31 +547,14 @@ document.addEventListener("click",handleSectionNavigation);
 let rv=null;
 function vDashboard(){
   if(PRE)return vPre();
-  const counts=reviewCounts(),stats=reviewStats(),learned=S.cards.filter(card=>Number(card.ivl)>=21).length,top=[...S.errors].sort((a,b)=>b.n-a.n).slice(0,3),practiceMistakes=PracticeEngine.buildErrorSchedule(S.practice).length;
-  const hour=new Date().getHours(),greeting=hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
-  const name=activeUser&&activeUser.email?activeUser.email.split("@")[0]:"";
-  const progress=S.cards.length?Math.round(learned/S.cards.length*100):0;
-  const last=S.lastActivity&&["learn","practice","vocabulary","coach"].includes(S.lastActivity.tab)?S.lastActivity:{tab:"practice",subview:"grammar"};
-  const lastSection=TABS.find(([key])=>key===last.tab);
-  const lastView=(SECTION_INFO[last.tab].views||[]).find(([key])=>key===last.subview);
-  const lastLabel=lastSection?lastSection[1]+(lastView?" · "+lastView[1]:""):"Grammar";
-  $("#v").innerHTML=`<section class="c hero"><div class="pill">YOUR B2 LEARNING SPACE</div><h2>${greeting}${name?", "+esc(name):""}!</h2><p class="m">Небольшие регулярные занятия помогут увереннее пользоваться английским. Вот твой план на сегодня.</p><div class="row">${sectionButton(last.tab,last.subview,"Продолжить: "+esc(lastLabel),"p")} ${sectionButton("practice","mixed","Начать Mixed Practice")} <button type="button" id="pre-lesson">Перед уроком (15 мин)</button></div></section>
-  <div id="daily-root"></div>
-  <div class="dashboard-grid">
-    <section class="c"><h2>План на сегодня</h2><div class="dashboard-list">
-      <div class="dashboard-item"><span><b>Повторить карточки</b><br><span class="m">${counts.due} просрочено · ${counts.newCards} новых в дневном лимите</span></span>${sectionButton("vocabulary","srs","Открыть")}</div>
-      <div class="dashboard-item"><span><b>Пройти урок</b><br><span class="m">Продолжи English File или повтори теорию</span></span>${sectionButton("learn","course","Учиться")}</div>
-      <div class="dashboard-item"><span><b>Потренировать навык</b><br><span class="m">Выбери короткое упражнение по английскому</span></span>${sectionButton("practice","grammar","Практика")}</div>
-    </div></section>
-    <section class="c"><h2>Твоя динамика</h2><div class="metric-row">
-      <div class="metric"><div class="m">Карточек</div><div class="big">${S.cards.length}</div></div>
-      <div class="metric"><div class="m">К повторению</div><div class="big">${counts.due}</div></div>
-      <div class="metric"><div class="m">Успех</div><div class="big">${stats.successRate}%</div></div>
-    </div><p class="m">Изучено карточек: ${learned} из ${S.cards.length} · серия: ${stats.streak} дн.</p><div class="bar" role="progressbar" aria-label="Прогресс словаря" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><i style="width:${progress}%"></i></div><div class="row">${sectionButton("progress","overview","Подробный прогресс")}</div></section>
-    <section class="c"><h2>Рекомендации</h2>${top.length?top.map(error=>`<div class="dashboard-item"><span><b>${esc(error.w)}</b><br><span class="m">Повторялось ${Number(error.n)||1} раз · ${esc(error.r)}</span></span></div>`).join(""):emptyState("Ошибок пока нет","Ошибки из практики и Inbox появятся здесь. Начни с короткого упражнения.",[["practice","grammar","Начать практику","p"]])}<div class="row">${top.length?sectionButton("practice","inbox","Старые ошибки"):""}${practiceMistakes?sectionButton("practice","error-review","Повторить ошибки ("+practiceMistakes+")"):sectionButton("practice","grammar","Начать практику")}</div></section>
-    <section class="c"><h2>Быстрый старт</h2><div class="dashboard-actions">${sectionButton("practice","reading","Reading")}${sectionButton("practice","writing","Writing")}${sectionButton("practice","listening","Listening")}${sectionButton("coach","","AI Coach")}</div></section>
-  </div>`;
-   DailyTraining.mount($("#daily-root"), { getState: () => S, save });
+  const errors=S.activeLang==="sr"?[]:PracticeEngine.buildErrorSchedule(S.practice);
+  $("#v").innerHTML=`<div class="bento"><div id="daily-root"></div>
+<section class="c signal"><h2>Сигнал дня</h2>${errors.length?`<p class="m">Одна открытая ошибка на 20 секунд.</p><button class="p" id="signal-go">Решить</button><div id="signal-root"></div>`:`<p class="m">Открытых ошибок нет. Они появятся после практики.</p>`}</section>
+<div class="tiles">${sectionButton("vocabulary","flashcards","Карточки")}${sectionButton("learn","course","Урок")}${sectionButton("practice","grammar","Практика")}</div></div>`;
+  if(S.activeLang==="sr")$("#daily-root").innerHTML=`<section class="c"><h2>Srpski: свои карточки</h2><p class="m">Готовой сербской тренировки пока нет. Добавьте слова и повторяйте их.</p>${sectionButton("vocabulary","flashcards","Открыть карточки")}</section>`;
+  else DailyTraining.mount($("#daily-root"), { getState: () => S, save });
+  const go=$("#signal-go");
+  if(go)go.onclick=()=>{go.hidden=true;PracticeEngine.mount($("#signal-root"),{state:S.practice,category:errors[0].category||"grammar",mode:"errors",isSlangEnabled:slangOn,diagnostic:S.diagnostic,onSave(state){S.practice=PracticeEngine.normalizeState(state);save()}})};
 }
 function vNotes(){$("#v").innerHTML=`<div class="c"><h2>Заметка / текст</h2><textarea id="nt" rows="6" placeholder="Вставь правило или пиши стилусом (Samsung переведёт рукопись в текст). Выдели кусок и нажми кнопку."></textarea>
 <div class="row"><button class="p" id="ai">Спросить ИИ</button><button class="s" id="tc">В карточки</button><button id="sn">Сохранить заметку</button></div><div id="ao" class="out" hidden></div></div>
@@ -956,7 +947,8 @@ function vSettings(){
   const email=activeUser&&activeUser.email?esc(activeUser.email):"Local device data";
   const on=slangOn();
   $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Account</h2><p class="m">Signed in as</p><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Sign out</button>':'<button class="p" id="show-sign-in">Sign in</button>'}<p id="account-status" class="m" role="status"></p></section>
-  <section class="c"><h2>Slang Mode</h2><p class="m">Выключен по умолчанию. Когда включён, в Practice появляется плашка Learn Slang, а раздел Learn получает разговорный словарь с пояснениями. Формальные задания не меняются.</p><p><b>Статус:</b> ${on?"включён":"выключен"}</p><button id="slang-toggle" class="${on?"s":"p"}" aria-pressed="${on}">${on?"Выключить Slang Mode":"Включить Slang Mode"}</button></section>
+  <section class="c"><h2>Программа</h2><p class="m">Язык, цель, минуты в день и уровень.</p><button data-onboard>Настроить программу заново</button></section>
+<section class="c"><h2>Slang Mode</h2><p class="m">Выключен по умолчанию. Когда включён, в Practice появляется плашка Learn Slang, а раздел Learn получает разговорный словарь с пояснениями. Формальные задания не меняются.</p><p><b>Статус:</b> ${on?"включён":"выключен"}</p><button id="slang-toggle" class="${on?"s":"p"}" aria-pressed="${on}">${on?"Выключить Slang Mode":"Включить Slang Mode"}</button></section>
   <section class="c"><h2>Данные и резервные копии</h2><p class="m">Копия содержит все данные приложения (ключ eng), фон (eng-wall) и прогресс Practice. Импорт заменяет текущие данные; перед заменой автоматически скачивается копия текущих.</p><div class="row"><button class="p" id="backup-export">Экспорт данных (JSON)</button><button id="backup-import-btn">Импорт данных</button><button id="mistakes-csv">Ошибки (CSV)</button></div><input type="file" id="backup-file" accept="application/json,.json" hidden><p id="backup-status" class="m" role="status" aria-live="polite"></p><p class="m" id="persist-status"></p></section>
   <section class="c"><h2>Диагностика приложения</h2><p class="m">Проверяет контент (задания, ответы, юниты), миграции данных и ключевые экраны. Ничего не меняет в твоих данных.</p><div class="row"><button id="selftest-run">Проверить приложение</button></div><div id="selftest-out" aria-live="polite"></div></section>
   ${aiSettingsCard()}
@@ -1185,6 +1177,7 @@ requestPersistentStorage();
         return;
       }
       activeUser = user;
+      LangStore.join(S);
 
       const [cards, notes, errors, settings] = await Promise.all([
         store.getRecords("flashcards"),
@@ -1222,6 +1215,7 @@ requestPersistentStorage();
       } else {
         const localCards = S.cards, localNotes = S.notes, localErrors = S.errors;
         const localSrs = S.srs, localPending = S.pendingDeletes, localPractice = S.practice, localDiagnostic = S.diagnostic;
+        if (settings) { S.activeLang = S.activeLang || settings.activeLang; S.dailyByLang = { ...settings.dailyByLang, ...S.dailyByLang }; }
         const localDaily = S.daily;
         const localLibrary = S.library, localUserPacks = S.userPacks, localLabs = S.labs;
 
@@ -1244,7 +1238,7 @@ requestPersistentStorage();
         SyncStage1.baselineHashes(S.sync, "errors", S.errors, errors);
 
         if (settings) {
-          ["theme", "tab", "subview", "lastActivity", "cur", "seeded", "ui", "slang"].forEach(key => {
+          ["theme", "tab", "subview", "lastActivity", "cur", "seeded", "ui", "slang", "levels", "onboardingDone", "profile"].forEach(key => {
             if (Object.prototype.hasOwnProperty.call(settings, key)) S[key] = settings[key];
           });
         }
@@ -1281,11 +1275,15 @@ requestPersistentStorage();
       hideAuth();
       offlineMode = false;
       $("#connection-status").hidden = true;
+      LangStore.split(S);
       show();
       save();
+      window.crxReady = true;
+      window.Onboarding?.maybe();
     } catch (error) {
       cloudSyncReady = false;
       cloudSnapshotReady = false;
+      LangStore.split(S);
       console.error("App boot error:", error);
       if (enterOfflineMode(error)) return;
       showMessage("Ошибка загрузки данных: " + error.message, true);
@@ -1337,6 +1335,8 @@ requestPersistentStorage();
   window.addEventListener("online", () => {
     if (offlineMode && !reconnecting) {
       reconnecting = true;
+      LangStore.split(S);
+      $("#lang-switch").onchange=e=>{LangStore.set(S,e.target.value);save();navigateSection("dashboard","")};
       initAuth().finally(() => { reconnecting = false; });
     }
   });

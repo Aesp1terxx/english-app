@@ -112,7 +112,8 @@
 
   // Collects all local events that must live in the dedicated tables.
   function collectEvents(state) {
-    const source = state && typeof state === "object" ? state : {};
+    const input = state && typeof state === "object" ? state : {};
+    const source = window.LangStore ? window.LangStore.whole(input) : input;
 
     const attempts = dedupeById(
       (source.practice && Array.isArray(source.practice.attempts) ? source.practice.attempts : [])

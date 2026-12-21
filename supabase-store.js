@@ -140,7 +140,9 @@
       while (true) {
         let query = this.getClient()
           .from(table)
-          .select("id, legacy_id, data, created_at, updated_at, deleted_at", { count: isEvent ? null : "exact" });
+          .select("id, legacy_id, lang, data, created_at, updated_at, deleted_at", { count: isEvent ? null : "exact" });
+
+        if (options.lang) query = query.eq("lang", options.lang);
 
         if (options && options.since) {
           // updated_at, not created_at: a tombstone changes an existing row.
@@ -179,6 +181,7 @@
             throw new Error("Supabase returned an invalid or duplicate record page for " + table + ".");
           }
           seenIds.add(String(row.id));
+          if (row.lang && row.lang !== "en" && row.data && !row.data.lang) row.data.lang = row.lang;
           records.push(row);
         }
 
@@ -214,7 +217,8 @@
           const row = {
             user_id: userId,
             legacy_id: String(record.id),
-            data: record
+            data: record,
+            lang: record.lang || "en"
           };
 
           if (isEvent) row.event_ts = this.eventTimestamp(record);
@@ -257,7 +261,8 @@
       const row = {
         user_id: userId,
         legacy_id: String(legacyId),
-        data: record
+        data: record,
+        lang: record?.lang || "en"
       };
 
       if (isEvent) row.event_ts = this.eventTimestamp(record);
@@ -298,6 +303,7 @@
           user_id: userId,
           legacy_id: String(item.id),
           data,
+          lang: data.lang || "en",
           deleted_at: deletedAt
         };
 

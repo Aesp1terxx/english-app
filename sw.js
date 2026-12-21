@@ -1,12 +1,11 @@
 /* English B2 trainer — Service Worker (офлайн-режим).
  * Стратегии:
- *  - навигация (index.html): network-first, без сети — кэшированный index.html;
- *  - статика приложения (свои файлы в области scope): stale-while-revalidate;
+ *  - index.html и статика: cache-first из кэша своей версии;
  *  - supabase-js с CDN (версия закреплена): cache-first, файл неизменяем;
  *  - *.supabase.co (Auth, REST): не кэшируется никогда, идёт только в сеть.
  * При любом изменении файлов приложения увеличь VERSION.
  */
-const VERSION = "2026.12.21-2";
+const VERSION = "2026.12.22-2";
 const CACHE = "english-b2-" + VERSION;
 const BASE = new URL("./", self.location.href).href;
 const INDEX_URL = new URL("index.html", BASE).href;
@@ -16,6 +15,8 @@ const SHELL = [
   "index.html",
   "manifest.json",
   "styles.css",
+  "lang.js",
+  "onboarding.js",
   "icons/icon.svg",
   "icons/icon-192.png",
   "icons/icon-512.png",
@@ -46,6 +47,9 @@ function offlineResponse() {
   });
 }
 
+// Только иконки и manifest могут отсутствовать. Сбой кода отменяет установку, старая версия остаётся.
+const OPTIONAL = /^(manifest\.json|icons\/)/;
+
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -53,9 +57,10 @@ self.addEventListener("install", event => {
       const url = new URL(path, BASE).href;
       try {
         const response = await fetch(url, { cache: "reload" });
-        if (response.ok) await cache.put(url, response);
+        if (!response.ok) throw new Error(path + ": HTTP " + response.status);
+        await cache.put(url, response);
       } catch (error) {
-        // Отсутствующий файл не должен ломать установку: он просто не попадёт в кэш.
+        if (!OPTIONAL.test(path)) throw error;
       }
     }));
     await self.skipWaiting();
@@ -70,41 +75,13 @@ self.addEventListener("activate", event => {
   })());
 });
 
-async function networkFirst(request) {
+// Вся оболочка берётся из кэша одной версии, поэтому HTML и JS не расходятся.
+async function cacheFirst(request, key = request) {
   const cache = await caches.open(CACHE);
-  try {
-    const response = await fetch(request);
-    if (response.ok) cache.put(INDEX_URL, response.clone());
-    return response;
-  } catch (error) {
-    return (await cache.match(INDEX_URL, { ignoreSearch: true })) || offlineResponse();
-  }
-}
-
-async function staleWhileRevalidate(event, request) {
-  const cache = await caches.open(CACHE);
-  const cached = await cache.match(request);
-  const network = fetch(request)
-    .then(response => {
-      if (response.ok) cache.put(request, response.clone());
-      return response;
-    })
-    .catch(() => null);
-  if (cached) {
-    event.waitUntil(network);
-    return cached;
-  }
-  return (await network) || offlineResponse();
-}
-
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE);
-  const cached = await cache.match(request);
+  const cached = await cache.match(key);
   if (cached) return cached;
   try {
-    const response = await fetch(request);
-    if (response.ok) cache.put(request, response.clone());
-    return response;
+    return await fetch(request);
   } catch (error) {
     return offlineResponse();
   }
@@ -120,11 +97,7 @@ self.addEventListener("fetch", event => {
   if (url.hostname.endsWith(".supabase.co")) return;
 
   if (url.href.startsWith(BASE)) {
-    if (request.mode === "navigate") {
-      event.respondWith(networkFirst(request));
-    } else {
-      event.respondWith(staleWhileRevalidate(event, request));
-    }
+    event.respondWith(request.mode === "navigate" ? cacheFirst(request, INDEX_URL) : cacheFirst(request));
     return;
   }
 

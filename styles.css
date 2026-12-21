@@ -179,3 +179,13 @@ button.p,#nav button.on,#bottom-nav button.on{background:var(--acc);color:var(--
 @keyframes slog{0%,28%{opacity:0}42%,68%{opacity:1}84%,100%{opacity:0}}
 @keyframes drop{from{opacity:0;transform:translateY(-420px) scale(2.2)}30%{opacity:1}}
 @keyframes shake{25%{transform:translate(-7px,5px)}50%{transform:translate(6px,-4px)}75%{transform:translate(-3px,2px)}}
+
+/* Stage 4.2 */
+#lang-switch{width:auto;margin-left:auto;font-weight:700}
+.bento{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:14px;align-items:start}
+.bento .c{margin:0}
+.tiles{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.tiles button{min-height:76px;border-radius:18px;font-weight:700;padding:8px}
+#onboarding{position:fixed;inset:0;z-index:90;overflow:auto;display:grid;padding:16px;background:var(--bg)}
+.ob{margin:auto;width:min(420px,100%);display:grid;gap:10px}
+@media(max-width:767px){.bento{grid-template-columns:minmax(0,1fr)}}

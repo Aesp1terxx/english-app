@@ -591,6 +591,25 @@
       return "ok";
     });
 
+    await checkAsync("Мультиязычность", "разделение по lang и совместимость", async () => {
+      const s = { cards: [{ id: "a" }, { id: "b", lang: "sr" }], notes: [], errors: [], daily: {} };
+      LangStore.split(s);
+      need(s.cards.length === 1 && s.cards[0].id === "a", "запись без lang должна быть en");
+      LangStore.set(s, "sr");
+      need(s.cards.length === 1 && s.cards[0].id === "b", "не виден сербский словарь");
+      LangStore.set(s, "en");
+      need(LangStore.all(s, "cards", s.cards).length === 2 && !("lang" in s.cards[0]), "записи потеряны или изменены");
+      return "ok";
+    });
+
+    await checkAsync("Onboarding", "кому показывать", async () => {
+      need(window.Onboarding, "onboarding.js не загружен");
+      need(Onboarding.needsOnboarding({ cards: [] }), "новый пользователь не получит онбординг");
+      need(!Onboarding.needsOnboarding({ cards: [], onboardingDone: true }), "онбординг повторяется");
+      need(!Onboarding.needsOnboarding({ cards: [{ reps: 2 }] }), "показан пользователю с прогрессом");
+      return "ok";
+    });
+
     await checkAsync("PWA", "styles.css доступен и есть в sw.js", async () => {
       if (offline) return skipFile();
       const [css, sw] = await Promise.all(["styles.css", "sw.js"].map(f => fetch(f, { cache: "no-store" })));
