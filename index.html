@@ -1,5 +1,10 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
+  <link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#8fa58b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>English B2 — личный тренер</title>
 <style>
@@ -121,6 +126,12 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 #bottom-nav button .nav-icon{width:auto;font-size:17px}
 #bottom-nav button.on{background:var(--acc);color:var(--ai,#1f261d);font-weight:650}
 }
+.dt-card .dt-text{font-size:20px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dt-prompt{font-size:17px;line-height:1.55;overflow-wrap:anywhere}
+.dt-feedback{padding:12px;border:1px solid var(--line);border-radius:16px;margin:8px 0}
+.dt-feedback.ok{background:color-mix(in srgb,#4f8d62 12%,var(--card))}
+.dt-feedback.bad{background:color-mix(in srgb,#b65b50 10%,var(--card))}
+.dt-step textarea,.dt-step input{margin-top:8px}
 </style></head><body>
 <div id="auth-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:#f5f1e9; align-items:center; justify-content:center; padding:20px;">
   <div class="c" style="width:100%; max-width:380px; padding:28px;">
@@ -167,13 +178,14 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <div class="row"><button data-f="0.9">A−</button><button data-f="1">A</button><button data-f="1.15">A+</button><button id="dn">Плотность</button></div>
 <div class="m" id="sync"></div></div>
 <div id="theme-parking" hidden></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.js"></script>
 <script src="course-content.js"></script>
 <script src="srs-engine.js"></script>
 <script src="supabase-config.js"></script>
 <script src="supabase-store.js"></script>
 <script src="practice-content.js"></script>
 <script src="practice-engine.js"></script>
+<script src="daily-training.js"></script>
 <script src="diagnostic.js"></script>
 <script src="slang-content.js"></script>
 <script src="ai-adapter.js"></script>
@@ -304,7 +316,9 @@ function migrateAppSrsState() {
   S.srs = normalizeSrsState(S.srs);
   S.practice = PracticeEngine.normalizeState(S.practice);
   S.diagnostic = DiagnosticEngine.normalizeProfile(S.diagnostic);
-  S.library = LibraryEngine.normalizeLibrary(S.library);
+  S.daily = DailyTraining.normalizeDaily(S.daily);
+  S.library = LibraryEngine.normalizeLibrary(S.library);   
+  S.daily = DailyTraining.mergeDaily(localDaily, settings && settings.daily);
   S.userPacks = MaterialGenerator.normalizeUserPacks(S.userPacks);
   MaterialGenerator.registerUserPacks(S.userPacks);
   S.labs = window.LabsEngine ? LabsEngine.normalizeLabs(S.labs) : (S.labs || {});
@@ -336,7 +350,8 @@ function syncSettingsPayload() {
     slang: S.slang,
     pendingDeletes: S.pendingDeletes,
     diagnostic: S.diagnostic,
-    library: S.library,
+    library: S.library,  
+    daily: S.daily,
     userPacks: S.userPacks,
     srs: {
       dailyNewLimit: srs.dailyNewLimit,
@@ -641,6 +656,7 @@ function vDashboard(){
   const lastView=(SECTION_INFO[last.tab].views||[]).find(([key])=>key===last.subview);
   const lastLabel=lastSection?lastSection[1]+(lastView?" · "+lastView[1]:""):"Grammar";
   $("#v").innerHTML=`<section class="c hero"><div class="pill">YOUR B2 LEARNING SPACE</div><h2>${greeting}${name?", "+esc(name):""}!</h2><p class="m">Небольшие регулярные занятия помогут увереннее пользоваться английским. Вот твой план на сегодня.</p><div class="row">${sectionButton(last.tab,last.subview,"Продолжить: "+esc(lastLabel),"p")} ${sectionButton("practice","mixed","Начать Mixed Practice")} <button type="button" id="pre-lesson">Перед уроком (15 мин)</button></div></section>
+  <div id="daily-root"></div>
   <div class="dashboard-grid">
     <section class="c"><h2>План на сегодня</h2><div class="dashboard-list">
       <div class="dashboard-item"><span><b>Повторить карточки</b><br><span class="m">${counts.due} просрочено · ${counts.newCards} новых в дневном лимите</span></span>${sectionButton("vocabulary","srs","Открыть")}</div>
@@ -655,6 +671,7 @@ function vDashboard(){
     <section class="c"><h2>Рекомендации</h2>${top.length?top.map(error=>`<div class="dashboard-item"><span><b>${esc(error.w)}</b><br><span class="m">Повторялось ${Number(error.n)||1} раз · ${esc(error.r)}</span></span></div>`).join(""):emptyState("Ошибок пока нет","Ошибки из практики и Inbox появятся здесь. Начни с короткого упражнения.",[["practice","grammar","Начать практику","p"]])}<div class="row">${top.length?sectionButton("practice","inbox","Старые ошибки"):""}${practiceMistakes?sectionButton("practice","error-review","Повторить ошибки ("+practiceMistakes+")"):sectionButton("practice","grammar","Начать практику")}</div></section>
     <section class="c"><h2>Быстрый старт</h2><div class="dashboard-actions">${sectionButton("practice","reading","Reading")}${sectionButton("practice","writing","Writing")}${sectionButton("practice","listening","Listening")}${sectionButton("coach","","AI Coach")}</div></section>
   </div>`;
+   DailyTraining.mount($("#daily-root"), { getState: () => S, save });
 }
 function vNotes(){$("#v").innerHTML=`<div class="c"><h2>Заметка / текст</h2><textarea id="nt" rows="6" placeholder="Вставь правило или пиши стилусом (Samsung переведёт рукопись в текст). Выдели кусок и нажми кнопку."></textarea>
 <div class="row"><button class="p" id="ai">Спросить ИИ</button><button class="s" id="tc">В карточки</button><button id="sn">Сохранить заметку</button></div><div id="ao" class="out" hidden></div></div>
@@ -1213,6 +1230,12 @@ document.addEventListener("keydown",event=>{
   }
 });
 
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(error => console.error("SW registration failed:", error));
+  });
+}
+
 requestPersistentStorage();
 // SUPABASE AUTH UI
 (function () {
@@ -1300,6 +1323,7 @@ requestPersistentStorage();
       } else {
         const localCards = S.cards, localNotes = S.notes, localErrors = S.errors;
         const localSrs = S.srs, localPending = S.pendingDeletes, localPractice = S.practice, localDiagnostic = S.diagnostic;
+        const localDaily = S.daily;
         const localLibrary = S.library, localUserPacks = S.userPacks, localLabs = S.labs;
 
         S.pendingDeletes = mergePendingDeletes(localPending, settings && settings.pendingDeletes);
@@ -1378,6 +1402,8 @@ requestPersistentStorage();
 
       if (user) {
         await bootApp();
+      } else if (navigator.onLine === false && hasLocalData()) {
+        enterOfflineMode(new TypeError("offline"));
       } else {
         offlineMode = false;
         $("#connection-status").hidden = true;
@@ -1391,8 +1417,13 @@ requestPersistentStorage();
     }
   }
 
+    function hasLocalData() {
+    try { return !!localStorage.getItem("eng"); } catch (error) { return false; }
+  }
+
   function enterOfflineMode(error) {
-    if (!isNetworkFailure(error)) return false;
+    const offlineLoad = !window.supabase && hasLocalData();
+    if (!offlineLoad && !isNetworkFailure(error)) return false;
     offlineMode = true;
     cloudSyncReady = false;
     cloudSnapshotReady = false;

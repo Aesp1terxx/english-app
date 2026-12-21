@@ -404,6 +404,135 @@
       });
     });
 
+    // ---------- Тренировка дня ----------
+    const DT = window.DailyTraining;
+    check("Тренировка дня", "DailyTraining: контракт", () => {
+      need(DT, "daily-training.js не загружен");
+      ["mount", "buildPlan", "normalizeDaily", "mergeDaily", "ensureToday", "creditStep"].forEach(key => {
+        need(typeof DT[key] === "function", "Нет функции " + key);
+      });
+      need(DT.GOAL_SEC === 600, "Дневная цель должна быть 600 секунд");
+      return "цель " + (DT.GOAL_SEC / 60) + " мин";
+    });
+
+    check("Тренировка дня", "normalizeDaily: мусор и идемпотентность", () => {
+      garbage.forEach(value => {
+        const once = DT.normalizeDaily(clone(value === undefined ? null : value));
+        need(same(once, DT.normalizeDaily(once)), "normalizeDaily не идемпотентна");
+        need(once.goalSec === 600 && once.spentSec >= 0, "некорректные поля после нормализации");
+      });
+      return garbage.length + " входов";
+    });
+
+    check("Тренировка дня", "mergeDaily: более поздний день побеждает, внутри дня — свежее", () => {
+      const older = { date: "2026-12-20", spentSec: 500, updatedAt: 10 };
+      const newer = { date: "2026-12-21", spentSec: 60, updatedAt: 5 };
+      need(DT.mergeDaily(older, newer).date === "2026-12-21", "должен побеждать более поздний день");
+      const a = { date: "2026-12-21", spentSec: 100, updatedAt: 1 };
+      const b = { date: "2026-12-21", spentSec: 200, updatedAt: 2 };
+      need(DT.mergeDaily(a, b).spentSec === 200, "внутри дня должна побеждать свежая копия");
+      return "ok";
+    });
+
+    check("Тренировка дня", "ensureToday: сброс счётчиков в новый день", () => {
+      const state = { daily: { date: "1999-01-01", spentSec: 500, session: null } };
+      const daily = DT.ensureToday(state);
+      need(daily.spentSec === 0 && daily.date === window.SrsEngine.dayKey(), "счётчики не сброшены");
+      return daily.date;
+    });
+
+    check("Тренировка дня", "creditStep: не больше 120 с за шаг, отрицательное игнорируется", () => {
+      const daily = { spentSec: 0 };
+      need(DT.creditStep(daily, 500) === 120, "шаг засчитан сверх лимита");
+      need(DT.creditStep(daily, -30) === 0, "отрицательное время засчитано");
+      return daily.spentSec + " с";
+    });
+
+    check("Тренировка дня", "buildPlan: ≤5 просроченных карточек, новые и будущие исключены", () => {
+      const today = Math.floor(Date.now() / 864e5);
+      const cards = [];
+      for (let i = 0; i < 8; i += 1) cards.push({ id: "t-od-" + i, f: "a", b: "b", due: today - 1 - i, isNew: false });
+      cards.push({ id: "t-future", f: "a", b: "b", due: today + 3, isNew: false });
+      cards.push({ id: "t-new", f: "a", b: "b", due: today - 5, isNew: true });
+      const plan = DT.buildPlan({ cards, practice: {}, today });
+      const cardSteps = plan.filter(step => step.kind === "card");
+      need(cardSteps.length === 5, "карточек в плане: " + cardSteps.length);
+      need(cardSteps.every(step => step.id.startsWith("t-od-")), "в план попала не просроченная карточка");
+      need(cardSteps[0].id === "t-od-7", "самая давняя карточка должна идти первой");
+      return cardSteps.length + " карточек";
+    });
+
+    check("Тренировка дня", "buildPlan: 5 заданий, без open-response и аудио, без дублей", () => {
+      const plan = DT.buildPlan({ cards: [], practice: {}, today: Math.floor(Date.now() / 864e5) });
+      const tasks = plan.filter(step => step.kind === "task");
+      need(tasks.length === 5, "заданий в плане: " + tasks.length);
+      need(new Set(tasks.map(step => step.id)).size === 5, "повторяющиеся задания");
+      const byId = new Map(PE.getQuestions().map(question => [question.id, question]));
+      need(tasks.every(step => {
+        const q = byId.get(step.id);
+        return q && q.type !== "open-response" && !q.audio;
+      }), "в плане open-response или аудио-задание");
+      return tasks.length + " заданий";
+    });
+
+    check("Тренировка дня", "pickAdaptiveQuestions: исключения работают", () => {
+      const first = PE.pickAdaptiveQuestions({}, { count: 5 });      need(first.length === 5, "вернулось " + first.length);
+      const exclude = new Set(first.map(question => question.id));
+      const second = PE.pickAdaptiveQuestions({}, { count: 5, exclude });
+      need(second.every(question => !exclude.has(question.id)), "исключённые задания вернулись");
+      return "ok";
+    });
+
+    check("Тренировка дня", "appendAttempt: чистая функция, запись добавляется", () => {
+      const input = { attempts: [] };
+      const question = PE.getQuestions().find(item => item.type === "multiple-choice");
+      need(question, "нет задания multiple-choice");
+      const record = PE.buildAttemptRecord(question, question.answer, true, "", "daily");
+      need(record.mode === "daily" && record.correct === true && typeof record.timestamp === "string", "поля записи");
+      const next = PE.appendAttempt(input, record);
+      need(input.attempts.length === 0, "вход мутирован");
+      need(next.attempts.length === 1 && next.attempts[0].id === record.id, "запись не добавлена");
+      return "ok";
+    });
+
+    check("Тренировка дня", "DailyTraining: смоук-тест блока на Dashboard", () => {
+      const root = hidden();
+      const tmp = {
+        cards: [{ id: "smoke-1", f: "Front", b: "Back", due: Math.floor(Date.now() / 864e5) - 2, isNew: false, ivl: 1, ease: 2.3, reps: 1, lapses: 0, streak: 0 }],
+        practice: {},
+        diagnostic: {},
+        slang: { enabled: false }
+      };
+      try {
+        DT.mount(root, { getState: () => tmp, save() {} });
+        need(root.querySelector(".dt-card"), "нет блока тренировки");
+        const start = root.querySelector('[data-dt="start"]');
+        need(start, "нет кнопки запуска");
+        start.click();
+        need(root.querySelector(".dt-step"), "после запуска нет шага");
+        const reveal = root.querySelector('[data-dt="reveal"]');
+        need(reveal, "первый шаг не карточка или нет кнопки «Показать ответ»");
+        reveal.click();
+        need(root.querySelector('[data-dt="rate"]'), "после открытия ответа нет оценок");
+      } finally {
+        root.remove();
+      }
+      return "ok";
+    });
+
+    check("Синхронизация", "syncSettingsPayload: тренировка дня попадает в настройки", () => {
+      if (typeof syncSettingsPayload !== "function") return warn("Функция недоступна вне index.html");
+      need(Object.prototype.hasOwnProperty.call(syncSettingsPayload(), "daily"), "daily не попал в payload");
+      return "ok";
+    });
+
+    check("PWA", "Supabase: версия закреплена точно (без плавающего @2)", () => {
+      const script = document.querySelector('script[src*="@supabase/supabase-js"]');
+      need(script, "script с supabase-js не найден");
+      need(/@supabase\/supabase-js@\d+\.\d+\.\d+\//.test(script.src), "версия не закреплена: " + script.src);
+      return script.src.match(/@(\d+\.\d+\.\d+)/)[1];
+    });
+
     return results;
   }
 
@@ -416,8 +545,85 @@
     };
   }
 
-  function run() {
-    const results = collect();
+    async function collectAsync() {
+    const results = [];
+    const warn = detail => ({ status: WARN, detail });
+    const need = (condition, message) => { if (!condition) throw new Error(message); };
+    const checkAsync = async (group, name, fn) => {
+      try {
+        const outcome = await fn();
+        if (outcome && typeof outcome === "object" && outcome.status) results.push({ group, name, ...outcome });
+        else results.push({ group, name, status: OK, detail: typeof outcome === "string" ? outcome : "" });
+      } catch (error) {
+        results.push({ group, name, status: FAIL, detail: error && error.message ? error.message : String(error) });
+      }
+    };
+    const pinnedMatch = (() => {
+      const script = document.querySelector('script[src*="@supabase/supabase-js"]');
+      return script ? script.src.match(/@supabase\/supabase-js@(\d+\.\d+\.\d+)\//) : null;
+    })();
+    const pinned = pinnedMatch ? pinnedMatch[1] : "";
+    const offline = location.protocol === "file:";
+    const skipFile = () => warn("Проверка требует запуска через http(s) или localhost");
+
+    await checkAsync("PWA", "manifest.json: обязательные поля", async () => {
+      if (offline) return skipFile();
+      const response = await fetch("manifest.json", { cache: "no-store" });
+      need(response.ok, "manifest.json недоступен (HTTP " + response.status + ")");
+      const manifest = await response.json();
+      ["name", "short_name", "start_url", "display", "theme_color", "background_color"].forEach(key => {
+        need(manifest[key], "нет поля " + key);
+      });
+      need(manifest.display === "standalone", "display должен быть standalone");
+      need(Array.isArray(manifest.icons) && manifest.icons.length, "нет иконок");
+      return "иконок: " + manifest.icons.length;
+    });
+
+    await checkAsync("PWA", "Иконки из manifest доступны", async () => {
+      if (offline) return skipFile();
+      const manifest = await (await fetch("manifest.json", { cache: "no-store" })).json();
+      const missing = [];
+      for (const icon of manifest.icons) {
+        const response = await fetch(new URL(icon.src, location.href), { cache: "no-store" }).catch(() => null);
+        if (!response || !response.ok) missing.push(icon.src);
+      }
+      if (missing.length) return warn("Не найдены: " + missing.join(", ") + ". Сгенерируй PNG 192/512 из icons/icon.svg.");
+      return "ok";
+    });
+
+    await checkAsync("PWA", "sw.js: та же версия supabase-js, что и в index.html", async () => {
+      if (offline) return skipFile();
+      const response = await fetch("sw.js", { cache: "no-store" });
+      need(response.ok, "sw.js недоступен");
+      const text = await response.text();
+      need(pinned, "версия supabase в index.html не закреплена");
+      need(text.includes("@supabase/supabase-js@" + pinned + "/"), "sw.js содержит другую версию supabase-js");
+      need(text.includes("skipWaiting") && text.includes("caches.open"), "sw.js: нет логики установки кэша");
+      need(text.includes(".supabase.co"), "sw.js должен обходить кэш для *.supabase.co");
+      return "версия " + pinned;
+    });
+
+    await checkAsync("PWA", "Service worker зарегистрирован", async () => {
+      if (!("serviceWorker" in navigator)) return warn("Браузер не поддерживает Service Worker");
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) return warn("SW не зарегистрирован (нужен https или localhost). Перезагрузи страницу после первого открытия.");
+      return registration.active ? "активен" : "установка…";
+    });
+
+    await checkAsync("PWA", "Офлайн-кэш оболочки приложения", async () => {
+      if (!("caches" in window)) return warn("Cache API недоступен");
+      const keys = (await caches.keys()).filter(key => key.startsWith("english-b2-"));
+      if (!keys.length) return warn("Кэш ещё не создан: дождись установки SW и перезагрузи страницу");
+      const indexUrl = new URL("index.html", location.href);
+      const hits = await Promise.all(keys.map(key => caches.open(key).then(cache => cache.match(indexUrl))));
+      need(hits.some(Boolean), "index.html не найден в кэше");
+      return "кэшей: " + keys.length;
+    });
+
+    return results;
+  }
+  async function run() {
+    const results = [...collect(), ...(await collectAsync())];
     const summary = summarize(results);
     console.info("SelfTest:", summary);
     if (console.table) console.table(results.filter(item => item.status !== OK).map(({ group, name, status, detail }) => ({ group, name, status, detail })));
@@ -426,8 +632,9 @@
 
   const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[character]));
 
-  function render(container) {
-    const { summary, results } = run();
+ async function render(container) {
+    container.textContent = "Проверяю…";
+    const { summary, results } = await run();
     const icon = { ok: "✓", warn: "!", fail: "✗" };
     container.innerHTML = `<p role="status"><b>${summary.fail ? "Есть ошибки" : "Ошибок нет"}</b>: ${summary.ok} из ${summary.total} проверок пройдено${summary.warn ? ", предупреждений: " + summary.warn : ""}${summary.fail ? ", ошибок: " + summary.fail : ""}.</p>
       ${results.map(item => `<details${item.status === OK ? "" : " open"}><summary>${icon[item.status]} ${esc(item.group)} · ${esc(item.name)}</summary><p class="m">${esc(item.detail || "без замечаний")}</p></details>`).join("")}`;

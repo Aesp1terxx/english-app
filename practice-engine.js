@@ -573,6 +573,48 @@
       return pool;
     }
 
+  // Подбор заданий для «Тренировки дня»: сначала открытые ошибки (до errorsFirst),
+  // затем адаптивный пул с разнообразием тем. open-response и аудио в блок не попадают.
+  function pickAdaptiveQuestions(stateValue, options = {}) {
+    const count = Math.max(0, Math.min(20, Math.floor(Number(options.count) || 0)));
+    const exclude = new Set(options.exclude ? [...options.exclude] : []);
+    const isSlangEnabled = typeof options.isSlangEnabled === "function" ? options.isSlangEnabled : () => false;
+    const base = {
+      ...normalizeState(stateValue),
+      selection: { category: "all", topic: "all", type: "all", level: "auto" }
+    };
+    const view = mode => ({
+      category: "all",
+      mode,
+      deferred: new Set(),
+      isSlangEnabled,
+      diagnostic: options.diagnostic || null
+    });
+    const usable = question => question.type !== "open-response" && !question.audio && !exclude.has(question.id);
+    const chosen = [];
+    const take = question => {
+      if (chosen.length < count && usable(question) && !chosen.some(item => item.id === question.id)) {
+        chosen.push(question);
+      }
+    };
+
+    const errorLimit = Math.min(count, Math.max(0, Math.floor(Number(options.errorsFirst ?? 2)) || 0));
+    getQuestionPool(base, view("errors")).forEach(question => {
+      if (chosen.length < errorLimit) take(question);
+    });
+
+    const pool = getQuestionPool(base, view("practice"));
+    const topics = new Set(chosen.map(question => question.topic));
+    pool.forEach(question => {
+      if (topics.has(question.topic)) return;
+      const before = chosen.length;
+      take(question);
+      if (chosen.length > before) topics.add(question.topic);
+    });
+    pool.forEach(take);
+    return chosen;
+  }
+
     if (selection.level !== "auto") pool = pool.filter(question => question.level === selection.level);
     const levelOrder = new Map(LEVELS.map((level, index) => [level, index]));
     const targetLevel = selection.level === "auto" ? getCurrentLevel(state) : selection.level;
@@ -613,8 +655,8 @@
     render();
   }
 
-    function recordAttempt(question, response, correct, gradeNote = "") {
-    const record = {
+      function buildAttemptRecord(question, response, correct, gradeNote = "", mode = "practice") {
+    return {
       id: attemptId(),
       questionId: question.id,
       packId: question.packId,
@@ -629,7 +671,7 @@
       correctAnswer: question.displayAnswer || question.answer,
       explanation: question.explanation,
       mistakeReason: question.mistakeReason,
-      correct,
+      correct: Boolean(correct),
       gradeNote: correct ? String(gradeNote || "") : "",
       slang: question.slang ? {
         casual: question.slang.casual,
@@ -638,8 +680,22 @@
         slangId: question.slang.slangId || ""
       } : null,
       timestamp: new Date().toISOString(),
-      mode: active.mode
+      mode
     };
+  }
+
+  // Чистая функция: не мутирует вход, возвращает новое нормализованное состояние.
+  function appendAttempt(stateValue, record) {
+    const state = normalizeState(stateValue);
+    return normalizeState({
+      ...state,
+      updatedAt: Date.now(),
+      attempts: [...state.attempts, record]
+    });
+  }
+
+  function recordAttempt(question, response, correct, gradeNote = "") {
+    const record = buildAttemptRecord(question, response, correct, gradeNote, active.mode);
     active.state.attempts.push(record);
     active.state.updatedAt = Date.now();
     if (active.mode === "errors") active.deferred.add(question.id);
@@ -1080,7 +1136,10 @@ const button = event.target.closest("[data-pe-action]");
     getQuestions,
     getTopics,
     splitSegments,
-    getSubskillStats,
+    getSubskillStats,    
+    buildAttemptRecord,
+    appendAttempt,
+    pickAdaptiveQuestions,
     SUBSKILLS
   };
 })();
