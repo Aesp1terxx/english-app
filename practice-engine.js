@@ -548,7 +548,9 @@
     return score;
   }
 
-    function getQuestionPool(state, activeView) {
+  // Подбор заданий для «Тренировки дня»: сначала открытые ошибки (до errorsFirst),
+  // затем адаптивный пул с разнообразием тем. open-response и аудио в блок не попадают.
+   function getQuestionPool(state, activeView) {
     const all = getQuestions();
     const selection = state.selection;
     const topic = selection.topic;
@@ -572,6 +574,20 @@
       });
       return pool;
     }
+
+    if (selection.level !== "auto") pool = pool.filter(question => question.level === selection.level);
+    const levelOrder = new Map(LEVELS.map((level, index) => [level, index]));
+    const targetLevel = selection.level === "auto" ? getCurrentLevel(state) : selection.level;
+    const targetIndex = levelOrder.get(targetLevel);
+    const seen = new Map();
+    state.attempts.forEach(attempt => seen.set(attempt.questionId, (seen.get(attempt.questionId) || 0) + 1));
+    const signals = getAdaptiveSignals(state, activeView.diagnostic);
+
+    return pool
+      .map(question => ({ question, score: questionPriority(question, signals, targetIndex, levelOrder, seen) }))
+      .sort((a, b) => b.score - a.score || a.question.id.localeCompare(b.question.id))
+      .map(item => item.question);
+  }
 
   // Подбор заданий для «Тренировки дня»: сначала открытые ошибки (до errorsFirst),
   // затем адаптивный пул с разнообразием тем. open-response и аудио в блок не попадают.
@@ -613,20 +629,6 @@
     });
     pool.forEach(take);
     return chosen;
-  }
-
-    if (selection.level !== "auto") pool = pool.filter(question => question.level === selection.level);
-    const levelOrder = new Map(LEVELS.map((level, index) => [level, index]));
-    const targetLevel = selection.level === "auto" ? getCurrentLevel(state) : selection.level;
-    const targetIndex = levelOrder.get(targetLevel);
-    const seen = new Map();
-    state.attempts.forEach(attempt => seen.set(attempt.questionId, (seen.get(attempt.questionId) || 0) + 1));
-    const signals = getAdaptiveSignals(state, activeView.diagnostic);
-
-    return pool
-      .map(question => ({ question, score: questionPriority(question, signals, targetIndex, levelOrder, seen) }))
-      .sort((a, b) => b.score - a.score || a.question.id.localeCompare(b.question.id))
-      .map(item => item.question);
   }
 
   function resetCurrent() {
@@ -1141,5 +1143,5 @@ const button = event.target.closest("[data-pe-action]");
     appendAttempt,
     pickAdaptiveQuestions,
     SUBSKILLS
-  };
+   };
 })();

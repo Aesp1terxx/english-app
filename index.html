@@ -318,7 +318,7 @@ function migrateAppSrsState() {
   S.diagnostic = DiagnosticEngine.normalizeProfile(S.diagnostic);
   S.daily = DailyTraining.normalizeDaily(S.daily);
   S.library = LibraryEngine.normalizeLibrary(S.library);   
-  S.daily = DailyTraining.mergeDaily(localDaily, settings && settings.daily);
+  S.daily = DailyTraining.normalizeDaily(S.daily);
   S.userPacks = MaterialGenerator.normalizeUserPacks(S.userPacks);
   MaterialGenerator.registerUserPacks(S.userPacks);
   S.labs = window.LabsEngine ? LabsEngine.normalizeLabs(S.labs) : (S.labs || {});
