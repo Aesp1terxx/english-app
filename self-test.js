@@ -591,6 +591,14 @@
       return "ok";
     });
 
+    await checkAsync("PWA", "styles.css доступен и есть в sw.js", async () => {
+      if (offline) return skipFile();
+      const [css, sw] = await Promise.all(["styles.css", "sw.js"].map(f => fetch(f, { cache: "no-store" })));
+      need(css.ok, "styles.css недоступен");
+      need((await sw.text()).includes('"styles.css"'), "styles.css нет в списке SHELL");
+      return "ok";
+    });
+
     await checkAsync("PWA", "sw.js: та же версия supabase-js, что и в index.html", async () => {
       if (offline) return skipFile();
       const response = await fetch("sw.js", { cache: "no-store" });

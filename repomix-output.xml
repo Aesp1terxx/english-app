@@ -40,6 +40,10 @@ The content is organized as follows:
 </file_summary>
 
 <directory_structure>
+icons/
+  icon-192.png
+  icon-512.png
+  icon.svg
 legacy/
   english-trainer.html
 supabase/
@@ -47,12 +51,14 @@ supabase/
     20261220_stage1_events.sql
 ai-adapter.js
 course-content.js
+daily-training.js
 diagnostic.js
 index.html
 labs-content.js
 labs-engine.js
 library-content.js
 library-engine.js
+manifest.json
 material-generator.js
 practice-content.js
 practice-engine.js
@@ -62,11 +68,19 @@ slang-content.js
 srs-engine.js
 supabase-config.js
 supabase-store.js
+sw.js
 sync-stage1.js
 </directory_structure>
 
 <files>
 This section contains the contents of the repository's files.
+
+<file path="icons/icon.svg">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#8fa58b"/>
+  <text x="256" y="330" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="210" font-weight="700" text-anchor="middle" fill="#1f261d">B2</text>
+</svg>
+</file>
 
 <file path="legacy/english-trainer.html">
 <!DOCTYPE html>
@@ -411,6 +425,415 @@ commit;
 --    where schemaname = 'public'
 --      and tablename in ('practice_attempts','srs_events','lab_entries');
 -- ============================================================================
+</file>
+
+<file path="daily-training.js">
+// Тренировка дня (10 минут) на Dashboard.
+// План: до 5 просроченных карточек по одной (по порядку срока), затем до 5 адаптивных
+// заданий Practice (сначала открытые ошибки, затем подбор по слабым темам).
+// Состояние: S.daily = { date, goalSec, spentSec, cardsDone, tasksDone, tasksCorrect, session, updatedAt }.
+// Зависимости читаются из window в момент вызова: SrsEngine, PracticeEngine.
+(function () {
+  "use strict";
+
+  const GOAL_SEC = 600;
+  const MAX_STEP_SEC = 120;
+  const MAX_DAY_SEC = 86400;
+  const CARD_LIMIT = 5;
+  const TASK_LIMIT = 5;
+  const ERROR_FIRST = 2;
+  const RATINGS = [
+    ["again", "Again", "Не помню"],
+    ["hard", "Hard", "Сложно"],
+    ["good", "Good", "Нормально"],
+    ["easy", "Easy", "Легко"]
+  ];
+  const LONG_ANSWER = ["error-correction", "sentence-transformation"];
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const ROOTS = new WeakMap();
+
+  const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+  }[c]));
+  const nowMs = () => Date.now();
+  const dayKey = () => window.SrsEngine.dayKey();
+  const dayNumber = () => Math.floor(Date.now() / 864e5);
+  const clampInt = (value, max) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? Math.min(max, Math.floor(n)) : 0;
+  };
+  const fmtTime = sec => Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+  const isDue = (card, day) => {
+    const due = Number(card.due);
+    return !Number.isFinite(due) || due <= day;
+  };
+
+  // ===================== СОСТОЯНИЕ =====================
+
+  function emptyDaily(date = "") {
+    return { date, goalSec: GOAL_SEC, spentSec: 0, cardsDone: 0, tasksDone: 0, tasksCorrect: 0, session: null, updatedAt: 0 };
+  }
+
+  function normalizeSession(value) {
+    if (!value || typeof value !== "object" || !Array.isArray(value.steps)) return null;
+    const steps = value.steps
+      .filter(step => step && (step.kind === "card" || step.kind === "task") &&
+        typeof step.id === "string" && step.id && step.id.length <= 120)
+      .slice(0, CARD_LIMIT + TASK_LIMIT)
+      .map(step => ({ kind: step.kind, id: step.id }));
+    if (!steps.length) return null;
+    return {
+      steps,
+      index: clampInt(value.index, steps.length),
+      stepAt: Number.isFinite(Number(value.stepAt)) ? Number(value.stepAt) : 0,
+      revealed: value.revealed === true,
+      done: value.done === true,
+      lastCorrect: typeof value.lastCorrect === "boolean" ? value.lastCorrect : null,
+      lastResponse: String(value.lastResponse == null ? "" : value.lastResponse).slice(0, 300)
+    };
+  }
+
+  function normalizeDaily(value) {
+    const src = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    const date = typeof src.date === "string" && DATE_RE.test(src.date) ? src.date : "";
+    const tasksDone = clampInt(src.tasksDone, 10000);
+    return {
+      date,
+      goalSec: GOAL_SEC,
+      spentSec: clampInt(src.spentSec, MAX_DAY_SEC),
+      cardsDone: clampInt(src.cardsDone, 10000),
+      tasksDone,
+      tasksCorrect: Math.min(tasksDone, clampInt(src.tasksCorrect, 10000)),
+      session: date ? normalizeSession(src.session) : null,
+      updatedAt: Number.isFinite(Number(src.updatedAt)) ? Number(src.updatedAt) : 0
+    };
+  }
+
+  // Более поздний день побеждает; внутри одного дня побеждает более свежая копия.
+  function mergeDaily(localValue, remoteValue) {
+    const local = normalizeDaily(localValue);
+    const remote = normalizeDaily(remoteValue);
+    if (local.date !== remote.date) return local.date > remote.date ? local : remote;
+    return local.updatedAt >= remote.updatedAt ? local : remote;
+  }
+
+  // Сбрасывает счётчики при смене дня. Незавершённая сессия вчерашнего дня отбрасывается.
+  function ensureToday(state) {
+    const day = dayKey();
+    const current = normalizeDaily(state.daily);
+    state.daily = current.date !== day ? { ...emptyDaily(day), updatedAt: nowMs() } : current;
+    return state.daily;
+  }
+
+  function creditStep(daily, seconds) {    const add = Math.min(MAX_STEP_SEC, Math.max(0, Math.round(Number(seconds) || 0)));
+    daily.spentSec = Math.min(MAX_DAY_SEC, daily.spentSec + add);
+    return add;
+  }
+
+  function elapsedSec(session) {
+    return session.stepAt > 0 ? Math.max(0, (nowMs() - session.stepAt) / 1000) : 0;
+  }
+
+  function touch(daily) {
+    daily.updatedAt = nowMs();
+  }
+
+  // ===================== ПЛАН =====================
+
+  function buildPlan(input = {}) {
+    const today = Number.isFinite(input.today) ? input.today : dayNumber();
+    const cards = (Array.isArray(input.cards) ? input.cards : [])
+      .filter(card => card && card.id != null && card.isNew !== true && isDue(card, today))
+      .sort((a, b) => (Number(a.due) || 0) - (Number(b.due) || 0))
+      .slice(0, CARD_LIMIT)
+      .map(card => ({ kind: "card", id: String(card.id) }));
+    const questions = window.PracticeEngine.pickAdaptiveQuestions(input.practice, {
+      count: TASK_LIMIT,
+      errorsFirst: ERROR_FIRST,
+      diagnostic: input.diagnostic || null,
+      isSlangEnabled: () => !!input.slangEnabled
+    });
+    return [...cards, ...questions.map(question => ({ kind: "task", id: question.id }))];
+  }
+
+  function findCard(state, id) {
+    return (Array.isArray(state.cards) ? state.cards : []).find(card => card && String(card.id) === id) || null;
+  }
+
+  function findQuestion(id) {
+    return window.PracticeEngine.getQuestions().find(question => question.id === id) || null;
+  }
+
+  function stepExists(state, step) {
+    return step.kind === "card" ? !!findCard(state, step.id) : !!findQuestion(step.id);
+  }
+
+  function moveNext(session) {
+    session.index += 1;
+    session.stepAt = nowMs();
+    session.revealed = false;
+    session.done = false;
+    session.lastCorrect = null;
+    session.lastResponse = "";
+  }
+
+  // Пропускает шаги, которых больше нет (карточка удалена, задание изменено).
+  function skipMissing(state, session) {
+    while (session.index < session.steps.length && !stepExists(state, session.steps[session.index])) {
+      moveNext(session);
+    }
+  }
+
+  // ===================== ОТРИСОВКА =====================
+
+  function renderIdle(state) {
+    const day = dayNumber();
+    const due = (Array.isArray(state.cards) ? state.cards : [])
+      .filter(card => card && card.isNew !== true && isDue(card, day)).length;
+    return `<p>План: до ${CARD_LIMIT} просроченных карточек по одной, затем ${TASK_LIMIT} заданий Practice, подобранных под твои ошибки.</p>
+      <p class="m">Сейчас к повторению: ${due} карточек.</p>
+      <div class="row"><button class="p" type="button" data-dt="start">Начать тренировку</button></div>`;
+  }
+
+  function renderFinish(daily) {
+    const goalDone = daily.spentSec >= daily.goalSec;
+    const left = Math.max(0, daily.goalSec - daily.spentSec);
+    return `<h3>Тренировка завершена</h3>
+      <p>Время: ${fmtTime(daily.spentSec)} · карточек: ${daily.cardsDone} · заданий: ${daily.tasksDone} (верно ${daily.tasksCorrect})</p>
+      <p class="m">${goalDone ? "Дневная цель выполнена. Отлично!" : "До цели осталось " + fmtTime(left) + ". Можно запустить ещё один блок."}</p>
+      <div class="row"><button class="p" type="button" data-dt="start">Ещё один блок</button><button type="button" data-dt="close">Готово</button></div>`;
+  }
+
+  function renderCard(state, session, step) {
+    const card = findCard(state, step.id);
+    if (!card) return "";
+    const front = esc(card.f || "Без вопроса");
+    if (!session.revealed) {
+      return `<div class="dt-step"><div class="m">Вспомни ответ</div><div class="dt-text">${front}</div>
+        <div class="row"><button class="p" type="button" data-dt="reveal">Показать ответ</button></div></div>`;
+    }
+    return `<div class="dt-step"><div class="m">Ответ</div><div class="dt-text">${front}</div><div class="out">${esc(card.b || "Без ответа")}</div>
+      <p class="m">Насколько легко вспомнил?</p>
+      <div class="review-ratings">${RATINGS.map(([id, label, hint], i) =>        `<button type="button" class="${i === 0 ? "s" : i === 2 ? "p" : ""}" data-dt="rate" data-rating="${id}">${label}<small>${hint}</small></button>`
+      ).join("")}</div></div>`;
+  }
+
+  function renderTask(session, step) {
+    const question = findQuestion(step.id);
+    if (!question) return "";
+    const hint = question.baseWord ? `<p class="m">Образуйте слово от: <b>${esc(question.baseWord)}</b></p>`
+      : question.keyword ? `<p class="m">Ключевое слово: <b>${esc(question.keyword)}</b></p>` : "";
+    const head = `<div class="m">${esc(question.topicTitle)} · ${esc(question.level)}</div>
+      ${question.passage ? `<div class="practice-passage">${esc(question.passage)}</div>` : ""}
+      <p class="dt-prompt">${esc(question.prompt)}</p>${hint}`;
+
+    if (session.done) {
+      const correct = session.lastCorrect === true;
+      return `<div class="dt-step">${head}
+        <div class="dt-feedback ${correct ? "ok" : "bad"}" role="status" aria-live="polite">
+          <b>${correct ? "Верно!" : "Пока не так"}</b>
+          ${correct ? "" : `<p>Твой ответ: ${esc(session.lastResponse)}</p>`}
+          <p><b>Правильный ответ:</b> ${esc(question.answer)}</p>
+          <p>${esc(question.explanation)}</p>
+          <p class="m">Типичная ошибка: ${esc(question.mistakeReason)}</p>
+        </div>
+        <div class="row"><button class="p" type="button" data-dt="next">Дальше</button></div></div>`;
+    }
+
+    if (question.type === "multiple-choice") {
+      return `<div class="dt-step">${head}<div class="choice-list" role="group" aria-label="Варианты ответа">${
+        question.options.map(option => `<button type="button" data-dt="choose" data-value="${esc(option)}">${esc(option)}</button>`).join("")
+      }</div></div>`;
+    }
+
+    const control = LONG_ANSWER.includes(question.type)
+      ? `<textarea name="answer" rows="3" data-dt-input required autocomplete="off" aria-label="Твой ответ"></textarea>`
+      : `<input name="answer" type="text" data-dt-input required autocomplete="off" aria-label="Твой ответ">`;
+    return `<div class="dt-step">${head}<form data-dt-form>${control}
+      <div class="row"><button class="p" type="submit">Проверить</button></div></form></div>`;
+  }
+
+  function renderStep(state, session) {
+    const step = session.steps[session.index];
+    const meta = `<div class="m">Шаг ${session.index + 1} из ${session.steps.length} · ${step.kind === "card" ? "просроченная карточка" : "задание Practice"}</div>`;
+    return meta + (step.kind === "card" ? renderCard(state, session, step) : renderTask(session, step));
+  }
+
+  function render(view) {
+    const state = view.getState();
+    const daily = ensureToday(state);
+    const session = daily.session;
+    if (session) skipMissing(state, session);
+    const pct = Math.min(100, Math.round(daily.spentSec / daily.goalSec * 100));
+    const head = `<section class="c dt-card" aria-labelledby="dt-title">
+      <div class="row"><h2 id="dt-title">Тренировка дня · 10 минут</h2>
+        <span class="pill">${daily.spentSec >= daily.goalSec ? "Цель выполнена" : "В процессе"}</span></div>
+      <div class="m">Сегодня: ${fmtTime(daily.spentSec)} из ${fmtTime(daily.goalSec)} · карточек ${daily.cardsDone} · заданий ${daily.tasksDone} (верно ${daily.tasksCorrect})</div>
+      <div class="bar" role="progressbar" aria-label="Дневная цель" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>`;
+    let body;
+    if (!session) body = renderIdle(state);
+    else if (session.index >= session.steps.length) body = renderFinish(daily);
+    else body = renderStep(state, session);
+    const notice = view.notice ? `<p class="m" role="status">${esc(view.notice)}</p>` : "";
+    view.notice = "";
+    view.root.innerHTML = head + notice + body + "</section>";
+    const input = view.root.querySelector("[data-dt-input]");
+    if (input) input.focus();
+  }
+
+  // ===================== ДЕЙСТВИЯ =====================
+
+  function commit(view) {
+    view.save();
+    render(view);
+  }
+
+  function startSession(view) {    const state = view.getState();
+    const daily = ensureToday(state);
+    const steps = buildPlan({
+      cards: state.cards,
+      practice: state.practice,
+      diagnostic: state.diagnostic,
+      slangEnabled: !!(state.slang && state.slang.enabled)
+    });
+    if (!steps.length) {
+      view.notice = "Сегодня нечего повторять: открой Practice или добавь карточки.";
+      render(view);
+      return;
+    }
+    daily.session = { steps, index: 0, stepAt: nowMs(), revealed: false, done: false, lastCorrect: null, lastResponse: "" };
+    touch(daily);
+    commit(view);
+  }
+
+  function revealCard(view) {
+    const state = view.getState();
+    const session = ensureToday(state).session;
+    if (!session || session.index >= session.steps.length) return;
+    if (session.steps[session.index].kind !== "card" || session.revealed) return;
+    session.revealed = true;
+    commit(view);
+  }
+
+  function rateCard(view, rating) {
+    if (!RATINGS.some(([id]) => id === rating)) return;
+    const state = view.getState();
+    const daily = ensureToday(state);
+    const session = daily.session;
+    if (!session || session.index >= session.steps.length) return;
+    const step = session.steps[session.index];
+    if (step.kind !== "card" || !session.revealed) return;
+
+    const card = findCard(state, step.id);
+    creditStep(daily, elapsedSec(session));
+    daily.cardsDone += 1;
+    moveNext(session);
+    touch(daily);
+    // gradeCard пишет оценку в SRS-события и сам вызывает save() приложения.
+    if (card && window.SrsEngine) window.SrsEngine.gradeCard(card, rating);
+    commit(view);
+  }
+
+  function answerTask(view, response) {
+    const state = view.getState();
+    const daily = ensureToday(state);
+    const session = daily.session;
+    if (!session || session.done || session.index >= session.steps.length) return;
+    const step = session.steps[session.index];
+    if (step.kind !== "task") return;
+    const question = findQuestion(step.id);
+    const text = String(response == null ? "" : response).trim();
+    if (!question || !text) return;
+
+    const grade = window.PracticeEngine.evaluateAnswer(question, text);
+    const record = window.PracticeEngine.buildAttemptRecord(question, text, grade.correct, grade.note, "daily");
+    state.practice = window.PracticeEngine.appendAttempt(state.practice, record);
+
+    creditStep(daily, elapsedSec(session));
+    daily.tasksDone += 1;
+    if (grade.correct) daily.tasksCorrect += 1;
+    session.done = true;
+    session.lastCorrect = grade.correct;
+    session.lastResponse = text.slice(0, 300);
+    touch(daily);
+    commit(view);
+  }
+
+  function nextStep(view) {
+    const state = view.getState();
+    const daily = ensureToday(state);
+    const session = daily.session;
+    if (!session || !session.done) return;
+    moveNext(session);
+    touch(daily);
+    commit(view);
+  }
+
+  function closeSession(view) {
+    const daily = ensureToday(view.getState());
+    daily.session = null;
+    touch(daily);
+    commit(view);
+  }
+
+  function onClick(event) {
+    const view = ROOTS.get(event.currentTarget);
+    const button = event.target.closest("[data-dt]");
+    if (!view || !button) return;
+    switch (button.dataset.dt) {
+      case "start": startSession(view); break;
+      case "reveal": revealCard(view); break;
+      case "rate": rateCard(view, button.dataset.rating); break;
+      case "choose": answerTask(view, button.dataset.value); break;
+      case "next": nextStep(view); break;
+      case "close": closeSession(view); break;
+      default: break;
+    }
+  }
+
+  function onSubmit(event) {
+    const form = event.target.closest("[data-dt-form]");
+    if (!form) return;
+    event.preventDefault();
+    const view = ROOTS.get(event.currentTarget);
+    const field = form.querySelector("[name=answer]");
+    if (view && field) answerTask(view, field.value);
+  }
+
+  // ===================== ПУБЛИЧНЫЙ API =====================
+
+  function mount(root, options) {
+    if (!root || !options || typeof options.getState !== "function") {
+      throw new Error("DailyTraining.mount: нужны root и getState");
+    }    const view = {
+      root,
+      getState: options.getState,
+      save: typeof options.save === "function" ? options.save : () => {},
+      notice: ""
+    };
+    ROOTS.set(root, view);
+    if (!root.dataset.dtBound) {
+      root.addEventListener("click", onClick);
+      root.addEventListener("submit", onSubmit);
+      root.dataset.dtBound = "1";
+    }
+    render(view);
+    return view;
+  }
+
+  window.DailyTraining = Object.freeze({
+    mount,
+    buildPlan,
+    normalizeDaily,
+    mergeDaily,
+    ensureToday,
+    creditStep,
+    GOAL_SEC,
+    MAX_STEP_SEC,
+    CARD_LIMIT,
+    TASK_LIMIT
+  });
+})();
 </file>
 
 <file path="diagnostic.js">
@@ -2109,6 +2532,26 @@ commit;
 })();
 </file>
 
+<file path="manifest.json">
+{
+  "name": "English B2 — личный тренер",
+  "short_name": "English B2",
+  "description": "Практика английского B1–B2: карточки, Practice, Writing и Speaking Lab, тренировка дня.",
+  "id": "./",
+  "lang": "ru",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4efe6",
+  "theme_color": "#8fa58b",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
+</file>
+
 <file path="material-generator.js">
 (function () {
   "use strict";
@@ -3651,6 +4094,146 @@ window.SUPABASE_URL = "https://skscmrgqeiiipqoswnso.supabase.co";
 window.SUPABASE_ANON_KEY = "sb_publishable_cuASeaZ24MNoGpp3IdnnEA_exLbcvAy";
 </file>
 
+<file path="sw.js">
+/* English B2 trainer — Service Worker (офлайн-режим).
+ * Стратегии:
+ *  - навигация (index.html): network-first, без сети — кэшированный index.html;
+ *  - статика приложения (свои файлы в области scope): stale-while-revalidate;
+ *  - supabase-js с CDN (версия закреплена): cache-first, файл неизменяем;
+ *  - *.supabase.co (Auth, REST): не кэшируется никогда, идёт только в сеть.
+ * При любом изменении файлов приложения увеличь VERSION.
+ */
+const VERSION = "2026.12.21-1";
+const CACHE = "english-b2-" + VERSION;
+const BASE = new URL("./", self.location.href).href;
+const INDEX_URL = new URL("index.html", BASE).href;
+const SUPABASE_CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.js";
+
+const SHELL = [
+  "index.html",
+  "manifest.json",
+  "icons/icon.svg",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "course-content.js",
+  "srs-engine.js",
+  "supabase-config.js",
+  "supabase-store.js",
+  "practice-content.js",
+  "practice-engine.js",
+  "daily-training.js",
+  "diagnostic.js",
+  "slang-content.js",
+  "ai-adapter.js",
+  "library-content.js",
+  "library-engine.js",
+  "material-generator.js",
+  "reading-listening-content.js",
+  "labs-content.js",
+  "labs-engine.js",
+  "sync-stage1.js",
+  "self-test.js"
+];
+
+function offlineResponse() {
+  return new Response("Офлайн: ресурс недоступен", {
+    status: 503,
+    headers: { "Content-Type": "text/plain; charset=utf-8" }
+  });
+}
+
+self.addEventListener("install", event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all([...SHELL, SUPABASE_CDN].map(async path => {
+      const url = new URL(path, BASE).href;
+      try {
+        const response = await fetch(url, { cache: "reload" });
+        if (response.ok) await cache.put(url, response);
+      } catch (error) {
+        // Отсутствующий файл не должен ломать установку: он просто не попадёт в кэш.
+      }
+    }));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener("activate", event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith("english-b2-") && key !== CACHE).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE);
+  try {
+    const response = await fetch(request);
+    if (response.ok) cache.put(INDEX_URL, response.clone());
+    return response;
+  } catch (error) {
+    return (await cache.match(INDEX_URL, { ignoreSearch: true })) || offlineResponse();
+  }
+}
+
+async function staleWhileRevalidate(event, request) {
+  const cache = await caches.open(CACHE);
+  const cached = await cache.match(request);
+  const network = fetch(request)
+    .then(response => {
+      if (response.ok) cache.put(request, response.clone());
+      return response;
+    })
+    .catch(() => null);
+  if (cached) {
+    event.waitUntil(network);
+    return cached;
+  }
+  return (await network) || offlineResponse();
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  try {
+    const response = await fetch(request);
+    if (response.ok) cache.put(request, response.clone());
+    return response;
+  } catch (error) {
+    return offlineResponse();
+  }
+}
+
+self.addEventListener("fetch", event => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+
+  // Данные и аутентификация Supabase всегда идут в сеть и никогда не кэшируются.
+  if (url.hostname.endsWith(".supabase.co")) return;
+
+  if (url.href.startsWith(BASE)) {
+    if (request.mode === "navigate") {
+      event.respondWith(networkFirst(request));
+    } else {
+      event.respondWith(staleWhileRevalidate(event, request));
+    }
+    return;
+  }
+
+  if (url.href === SUPABASE_CDN) {
+    event.respondWith(cacheFirst(request));
+  }
+});
+
+self.addEventListener("message", event => {
+  if (event.data === "SKIP_WAITING") self.skipWaiting();
+});
+</file>
+
 <file path="sync-stage1.js">
 (function () {
   "use strict";
@@ -4939,6 +5522,135 @@ window.COURSE_CONTENT = Object.freeze({ SW, LINK, TOP, UPG, PE, LES, SEEDV, PIT,
       });
     });
 
+    // ---------- Тренировка дня ----------
+    const DT = window.DailyTraining;
+    check("Тренировка дня", "DailyTraining: контракт", () => {
+      need(DT, "daily-training.js не загружен");
+      ["mount", "buildPlan", "normalizeDaily", "mergeDaily", "ensureToday", "creditStep"].forEach(key => {
+        need(typeof DT[key] === "function", "Нет функции " + key);
+      });
+      need(DT.GOAL_SEC === 600, "Дневная цель должна быть 600 секунд");
+      return "цель " + (DT.GOAL_SEC / 60) + " мин";
+    });
+
+    check("Тренировка дня", "normalizeDaily: мусор и идемпотентность", () => {
+      garbage.forEach(value => {
+        const once = DT.normalizeDaily(clone(value === undefined ? null : value));
+        need(same(once, DT.normalizeDaily(once)), "normalizeDaily не идемпотентна");
+        need(once.goalSec === 600 && once.spentSec >= 0, "некорректные поля после нормализации");
+      });
+      return garbage.length + " входов";
+    });
+
+    check("Тренировка дня", "mergeDaily: более поздний день побеждает, внутри дня — свежее", () => {
+      const older = { date: "2026-12-20", spentSec: 500, updatedAt: 10 };
+      const newer = { date: "2026-12-21", spentSec: 60, updatedAt: 5 };
+      need(DT.mergeDaily(older, newer).date === "2026-12-21", "должен побеждать более поздний день");
+      const a = { date: "2026-12-21", spentSec: 100, updatedAt: 1 };
+      const b = { date: "2026-12-21", spentSec: 200, updatedAt: 2 };
+      need(DT.mergeDaily(a, b).spentSec === 200, "внутри дня должна побеждать свежая копия");
+      return "ok";
+    });
+
+    check("Тренировка дня", "ensureToday: сброс счётчиков в новый день", () => {
+      const state = { daily: { date: "1999-01-01", spentSec: 500, session: null } };
+      const daily = DT.ensureToday(state);
+      need(daily.spentSec === 0 && daily.date === window.SrsEngine.dayKey(), "счётчики не сброшены");
+      return daily.date;
+    });
+
+    check("Тренировка дня", "creditStep: не больше 120 с за шаг, отрицательное игнорируется", () => {
+      const daily = { spentSec: 0 };
+      need(DT.creditStep(daily, 500) === 120, "шаг засчитан сверх лимита");
+      need(DT.creditStep(daily, -30) === 0, "отрицательное время засчитано");
+      return daily.spentSec + " с";
+    });
+
+    check("Тренировка дня", "buildPlan: ≤5 просроченных карточек, новые и будущие исключены", () => {
+      const today = Math.floor(Date.now() / 864e5);
+      const cards = [];
+      for (let i = 0; i < 8; i += 1) cards.push({ id: "t-od-" + i, f: "a", b: "b", due: today - 1 - i, isNew: false });
+      cards.push({ id: "t-future", f: "a", b: "b", due: today + 3, isNew: false });
+      cards.push({ id: "t-new", f: "a", b: "b", due: today - 5, isNew: true });
+      const plan = DT.buildPlan({ cards, practice: {}, today });
+      const cardSteps = plan.filter(step => step.kind === "card");
+      need(cardSteps.length === 5, "карточек в плане: " + cardSteps.length);
+      need(cardSteps.every(step => step.id.startsWith("t-od-")), "в план попала не просроченная карточка");
+      need(cardSteps[0].id === "t-od-7", "самая давняя карточка должна идти первой");
+      return cardSteps.length + " карточек";
+    });
+
+    check("Тренировка дня", "buildPlan: 5 заданий, без open-response и аудио, без дублей", () => {
+      const plan = DT.buildPlan({ cards: [], practice: {}, today: Math.floor(Date.now() / 864e5) });
+      const tasks = plan.filter(step => step.kind === "task");
+      need(tasks.length === 5, "заданий в плане: " + tasks.length);
+      need(new Set(tasks.map(step => step.id)).size === 5, "повторяющиеся задания");
+      const byId = new Map(PE.getQuestions().map(question => [question.id, question]));
+      need(tasks.every(step => {
+        const q = byId.get(step.id);
+        return q && q.type !== "open-response" && !q.audio;
+      }), "в плане open-response или аудио-задание");
+      return tasks.length + " заданий";
+    });
+
+    check("Тренировка дня", "pickAdaptiveQuestions: исключения работают", () => {
+      const first = PE.pickAdaptiveQuestions({}, { count: 5 });      need(first.length === 5, "вернулось " + first.length);
+      const exclude = new Set(first.map(question => question.id));
+      const second = PE.pickAdaptiveQuestions({}, { count: 5, exclude });
+      need(second.every(question => !exclude.has(question.id)), "исключённые задания вернулись");
+      return "ok";
+    });
+
+    check("Тренировка дня", "appendAttempt: чистая функция, запись добавляется", () => {
+      const input = { attempts: [] };
+      const question = PE.getQuestions().find(item => item.type === "multiple-choice");
+      need(question, "нет задания multiple-choice");
+      const record = PE.buildAttemptRecord(question, question.answer, true, "", "daily");
+      need(record.mode === "daily" && record.correct === true && typeof record.timestamp === "string", "поля записи");
+      const next = PE.appendAttempt(input, record);
+      need(input.attempts.length === 0, "вход мутирован");
+      need(next.attempts.length === 1 && next.attempts[0].id === record.id, "запись не добавлена");
+      return "ok";
+    });
+
+    check("Тренировка дня", "DailyTraining: смоук-тест блока на Dashboard", () => {
+      const root = hidden();
+      const tmp = {
+        cards: [{ id: "smoke-1", f: "Front", b: "Back", due: Math.floor(Date.now() / 864e5) - 2, isNew: false, ivl: 1, ease: 2.3, reps: 1, lapses: 0, streak: 0 }],
+        practice: {},
+        diagnostic: {},
+        slang: { enabled: false }
+      };
+      try {
+        DT.mount(root, { getState: () => tmp, save() {} });
+        need(root.querySelector(".dt-card"), "нет блока тренировки");
+        const start = root.querySelector('[data-dt="start"]');
+        need(start, "нет кнопки запуска");
+        start.click();
+        need(root.querySelector(".dt-step"), "после запуска нет шага");
+        const reveal = root.querySelector('[data-dt="reveal"]');
+        need(reveal, "первый шаг не карточка или нет кнопки «Показать ответ»");
+        reveal.click();
+        need(root.querySelector('[data-dt="rate"]'), "после открытия ответа нет оценок");
+      } finally {
+        root.remove();
+      }
+      return "ok";
+    });
+
+    check("Синхронизация", "syncSettingsPayload: тренировка дня попадает в настройки", () => {
+      if (typeof syncSettingsPayload !== "function") return warn("Функция недоступна вне index.html");
+      need(Object.prototype.hasOwnProperty.call(syncSettingsPayload(), "daily"), "daily не попал в payload");
+      return "ok";
+    });
+
+    check("PWA", "Supabase: версия закреплена точно (без плавающего @2)", () => {
+      const script = document.querySelector('script[src*="@supabase/supabase-js"]');
+      need(script, "script с supabase-js не найден");
+      need(/@supabase\/supabase-js@\d+\.\d+\.\d+\//.test(script.src), "версия не закреплена: " + script.src);
+      return script.src.match(/@(\d+\.\d+\.\d+)/)[1];
+    });
+
     return results;
   }
 
@@ -4951,8 +5663,85 @@ window.COURSE_CONTENT = Object.freeze({ SW, LINK, TOP, UPG, PE, LES, SEEDV, PIT,
     };
   }
 
-  function run() {
-    const results = collect();
+    async function collectAsync() {
+    const results = [];
+    const warn = detail => ({ status: WARN, detail });
+    const need = (condition, message) => { if (!condition) throw new Error(message); };
+    const checkAsync = async (group, name, fn) => {
+      try {
+        const outcome = await fn();
+        if (outcome && typeof outcome === "object" && outcome.status) results.push({ group, name, ...outcome });
+        else results.push({ group, name, status: OK, detail: typeof outcome === "string" ? outcome : "" });
+      } catch (error) {
+        results.push({ group, name, status: FAIL, detail: error && error.message ? error.message : String(error) });
+      }
+    };
+    const pinnedMatch = (() => {
+      const script = document.querySelector('script[src*="@supabase/supabase-js"]');
+      return script ? script.src.match(/@supabase\/supabase-js@(\d+\.\d+\.\d+)\//) : null;
+    })();
+    const pinned = pinnedMatch ? pinnedMatch[1] : "";
+    const offline = location.protocol === "file:";
+    const skipFile = () => warn("Проверка требует запуска через http(s) или localhost");
+
+    await checkAsync("PWA", "manifest.json: обязательные поля", async () => {
+      if (offline) return skipFile();
+      const response = await fetch("manifest.json", { cache: "no-store" });
+      need(response.ok, "manifest.json недоступен (HTTP " + response.status + ")");
+      const manifest = await response.json();
+      ["name", "short_name", "start_url", "display", "theme_color", "background_color"].forEach(key => {
+        need(manifest[key], "нет поля " + key);
+      });
+      need(manifest.display === "standalone", "display должен быть standalone");
+      need(Array.isArray(manifest.icons) && manifest.icons.length, "нет иконок");
+      return "иконок: " + manifest.icons.length;
+    });
+
+    await checkAsync("PWA", "Иконки из manifest доступны", async () => {
+      if (offline) return skipFile();
+      const manifest = await (await fetch("manifest.json", { cache: "no-store" })).json();
+      const missing = [];
+      for (const icon of manifest.icons) {
+        const response = await fetch(new URL(icon.src, location.href), { cache: "no-store" }).catch(() => null);
+        if (!response || !response.ok) missing.push(icon.src);
+      }
+      if (missing.length) return warn("Не найдены: " + missing.join(", ") + ". Сгенерируй PNG 192/512 из icons/icon.svg.");
+      return "ok";
+    });
+
+    await checkAsync("PWA", "sw.js: та же версия supabase-js, что и в index.html", async () => {
+      if (offline) return skipFile();
+      const response = await fetch("sw.js", { cache: "no-store" });
+      need(response.ok, "sw.js недоступен");
+      const text = await response.text();
+      need(pinned, "версия supabase в index.html не закреплена");
+      need(text.includes("@supabase/supabase-js@" + pinned + "/"), "sw.js содержит другую версию supabase-js");
+      need(text.includes("skipWaiting") && text.includes("caches.open"), "sw.js: нет логики установки кэша");
+      need(text.includes(".supabase.co"), "sw.js должен обходить кэш для *.supabase.co");
+      return "версия " + pinned;
+    });
+
+    await checkAsync("PWA", "Service worker зарегистрирован", async () => {
+      if (!("serviceWorker" in navigator)) return warn("Браузер не поддерживает Service Worker");
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) return warn("SW не зарегистрирован (нужен https или localhost). Перезагрузи страницу после первого открытия.");
+      return registration.active ? "активен" : "установка…";
+    });
+
+    await checkAsync("PWA", "Офлайн-кэш оболочки приложения", async () => {
+      if (!("caches" in window)) return warn("Cache API недоступен");
+      const keys = (await caches.keys()).filter(key => key.startsWith("english-b2-"));
+      if (!keys.length) return warn("Кэш ещё не создан: дождись установки SW и перезагрузи страницу");
+      const indexUrl = new URL("index.html", location.href);
+      const hits = await Promise.all(keys.map(key => caches.open(key).then(cache => cache.match(indexUrl))));
+      need(hits.some(Boolean), "index.html не найден в кэше");
+      return "кэшей: " + keys.length;
+    });
+
+    return results;
+  }
+  async function run() {
+    const results = [...collect(), ...(await collectAsync())];
     const summary = summarize(results);
     console.info("SelfTest:", summary);
     if (console.table) console.table(results.filter(item => item.status !== OK).map(({ group, name, status, detail }) => ({ group, name, status, detail })));
@@ -4961,8 +5750,9 @@ window.COURSE_CONTENT = Object.freeze({ SW, LINK, TOP, UPG, PE, LES, SEEDV, PIT,
 
   const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[character]));
 
-  function render(container) {
-    const { summary, results } = run();
+ async function render(container) {
+    container.textContent = "Проверяю…";
+    const { summary, results } = await run();
     const icon = { ok: "✓", warn: "!", fail: "✗" };
     container.innerHTML = `<p role="status"><b>${summary.fail ? "Есть ошибки" : "Ошибок нет"}</b>: ${summary.ok} из ${summary.total} проверок пройдено${summary.warn ? ", предупреждений: " + summary.warn : ""}${summary.fail ? ", ошибок: " + summary.fail : ""}.</p>
       ${results.map(item => `<details${item.status === OK ? "" : " open"}><summary>${icon[item.status]} ${esc(item.group)} · ${esc(item.name)}</summary><p class="m">${esc(item.detail || "без замечаний")}</p></details>`).join("")}`;
@@ -4975,117 +5765,636 @@ window.COURSE_CONTENT = Object.freeze({ SW, LINK, TOP, UPG, PE, LES, SEEDV, PIT,
 })();
 </file>
 
-<file path="practice-content.js">
-// Данные тренажёра SYNTX.AI (practice-content.js). Только статические константы, без логики.
-// Уровень: B1+/B2. 7 тем × 10 вопросов = 70. Формат вопроса: { id, q, opts[4], ans (индекс верного), why }.
+<file path="supabase-store.js">
 (function () {
-"use strict";
+  "use strict";
 
-const TOPICS=[
-  {id:"tenses",title:"Tenses — времена",level:"B1+/B2",desc:"Past Perfect / Present Perfect (Continuous), Future Continuous, согласование времён"},
-  {id:"conditionals",title:"Conditionals — условные предложения",level:"B1+/B2",desc:"0–3 типы, unless, in case, if only, mixed conditionals"},
-  {id:"passive-voice",title:"Passive voice — пассив",level:"B1+/B2",desc:"be + V3, модальные и перфектные пассивы, be said/expected to, have sth done"},
-  {id:"gerund-infinitive",title:"Gerund vs Infinitive",level:"B1+/B2",desc:"после предлогов и глаголов, bare infinitive (make/let/had better/would rather)"},
-  {id:"modal-verbs",title:"Modal verbs — модальные глаголы",level:"B1+/B2",desc:"must / have to / needn't, дедукция, модальные перфекты, be able to"},
-  {id:"word-formation",title:"Word formation — словообразование",level:"B1+/B2",desc:"суффиксы существительных и прилагательных, наречия, отрицательные приставки"},
-  {id:"use-of-english-core",title:"Use of English core — ядро экзамена",level:"B1+/B2",desc:"предлоги, фразовые глаголы, коллокации, инверсия, связки"},
-];
+  const store = {
+    client: null,
+    session: null,
+    user: null,
+    tables: ["flashcards", "notes", "errors"],
+    eventTables: ["practice_attempts", "srs_events", "lab_entries"],
 
-const BANK={
-  "tenses":[
-    {"id": "tenses-01", "q": "By the time we got to the cinema, the film ___.", "opts": ["has started", "had already started", "was already starting", "already starts"], "ans": 1, "why": "Past Perfect: действие завершилось до другого момента в прошлом (by the time we got)."},
-    {"id": "tenses-02", "q": "This is the first time I ___ such a breathtaking view.", "opts": ["see", "am seeing", "have seen", "saw"], "ans": 2, "why": "This is the first time + Present Perfect."},
-    {"id": "tenses-03", "q": "I ___ for the bus for twenty minutes when it finally arrived.", "opts": ["waited", "have waited", "had been waiting", "was waiting"], "ans": 2, "why": "Past Perfect Continuous: длительность до момента в прошлом, for twenty minutes подчёркивает продолжительность."},
-    {"id": "tenses-04", "q": "This time tomorrow I ___ my English exam.", "opts": ["will sit", "will be sitting", "sit", "am sitting"], "ans": 1, "why": "Future Continuous: процесс в конкретный момент в будущем (this time tomorrow)."},
-    {"id": "tenses-05", "q": "By the time she moved to London, she ___ in Manchester for ten years.", "opts": ["lived", "has lived", "had lived", "has been living"], "ans": 2, "why": "Past Perfect: к моменту в прошлом (moved) она уже прожила там десять лет."},
-    {"id": "tenses-06", "q": "When I got home, someone ___ the kitchen window — the glass was everywhere.", "opts": ["broke", "had broken", "has broken", "breaks"], "ans": 1, "why": "Past Perfect: окно разбили раньше, чем я пришёл домой."},
-    {"id": "tenses-07", "q": "It's the third time he ___ his phone this year.", "opts": ["loses", "lost", "has lost", "had lost"], "ans": 2, "why": "It's the third time + Present Perfect: результат к настоящему моменту."},
-    {"id": "tenses-08", "q": "I ___ my keys, so I can't get into the flat.", "opts": ["lose", "lost", "have lost", "am losing"], "ans": 2, "why": "Present Perfect: результат в настоящем (не могу попасть домой прямо сейчас)."},
-    {"id": "tenses-09", "q": "While I ___ the report, the printer suddenly stopped working.", "opts": ["wrote", "was writing", "have written", "had written"], "ans": 1, "why": "Past Continuous: длительное действие, которое прервало короткое (stopped)."},
-    {"id": "tenses-10", "q": "He looks exhausted. He ___ since six o'clock this morning.", "opts": ["works", "is working", "has been working", "had been working"], "ans": 2, "why": "Present Perfect Continuous: началось в прошлом и продолжается сейчас, since указывает на длительность."},
-  ],
-  "conditionals":[
-    {"id": "conditionals-01", "q": "If I ___ you, I would apologise immediately.", "opts": ["am", "was", "were", "had been"], "ans": 2, "why": "2nd conditional: устойчивая формула совета If I were you + would."},
-    {"id": "conditionals-02", "q": "If the weather is nice tomorrow, we ___ a picnic in the park.", "opts": ["would have", "will have", "had", "would have had"], "ans": 1, "why": "1st conditional: if + Present Simple → will + V."},
-    {"id": "conditionals-03", "q": "I wouldn't have missed the train if I ___ five minutes earlier.", "opts": ["left", "would leave", "had left", "have left"], "ans": 2, "why": "3rd conditional: if + Past Perfect → would have + V3."},
-    {"id": "conditionals-04", "q": "If she ___ more carefully, she wouldn't have made so many mistakes.", "opts": ["drove", "had driven", "drives", "would drive"], "ans": 1, "why": "3rd conditional: условие относится к прошлому → had driven."},
-    {"id": "conditionals-05", "q": "Unless you ___ now, you'll miss the beginning of the film.", "opts": ["leave", "don't leave", "will leave", "left"], "ans": 0, "why": "unless = if not, поэтому отрицание не ставим; в условной части — Present Simple."},
-    {"id": "conditionals-06", "q": "If only we ___ more time — we could visit the castle too.", "opts": ["have", "had", "had had", "will have"], "ans": 1, "why": "If only + Past Simple — сожаление о настоящем; could — следствие."},
-    {"id": "conditionals-07", "q": "You ___ if you had asked me — I was at home all evening.", "opts": ["could come", "could have come", "can come", "would come"], "ans": 1, "why": "Модальный перфектный инфинитив: could have + V3 — возможность в прошлом."},
-    {"id": "conditionals-08", "q": "If it ___ for your help, we would still be waiting.", "opts": ["weren't", "isn't", "hadn't been", "wouldn't be"], "ans": 0, "why": "If it weren't for + noun = если бы не…; для прошлого — If it hadn't been for."},
-    {"id": "conditionals-09", "q": "In case you ___ cold, take a jacket with you.", "opts": ["will be", "are", "would be", "were"], "ans": 1, "why": "in case = на случай если; после него Present Simple, даже если речь о будущем."},
-    {"id": "conditionals-10", "q": "If he had listened to me, he ___ in this mess now.", "opts": ["wouldn't be", "wouldn't have been", "won't be", "hadn't been"], "ans": 0, "why": "Mixed conditional: условие в прошлом (had listened), результат в настоящем (now → wouldn't be)."},
-  ],
-  "passive-voice":[
-    {"id": "passive-voice-01", "q": "The bridge ___ in 1998.", "opts": ["was built", "built", "has built", "is building"], "ans": 0, "why": "Past Simple Passive: was/were + V3, важен факт, а не исполнитель."},
-    {"id": "passive-voice-02", "q": "The report ___ by the end of the day.", "opts": ["must to be sent", "must be sent", "must send", "must been sent"], "ans": 1, "why": "Модальный глагол + be + V3: must be sent (must to ✗, must been ✗)."},
-    {"id": "passive-voice-03", "q": "I really don't like ___ when I'm speaking.", "opts": ["to interrupt", "interrupting", "being interrupted", "to be interrupting"], "ans": 2, "why": "После like — -ing; действие направлено на говорящего → пассивный герундий being + V3."},
-    {"id": "passive-voice-04", "q": "The announcement ___ on the website tomorrow morning.", "opts": ["will be made", "will make", "is making", "be made"], "ans": 0, "why": "Future Simple Passive: will be + V3."},
-    {"id": "passive-voice-05", "q": "He is supposed to ___ promoted next month.", "opts": ["be", "been", "being", "get"], "ans": 0, "why": "be supposed to + V; пассивная часть конструкции — be promoted."},
-    {"id": "passive-voice-06", "q": "The building ___ at the moment, so the main entrance is closed.", "opts": ["is being repaired", "is repairing", "repaired", "has repaired"], "ans": 0, "why": "Present Continuous Passive: is/are being + V3 (at the moment)."},
-    {"id": "passive-voice-07", "q": "She ___ to have lived in Paris for several years.", "opts": ["is said", "said", "is saying", "says"], "ans": 0, "why": "Конструкция be said to + инфинитив; Perfect-инфинитив to have lived."},
-    {"id": "passive-voice-08", "q": "A new law ___ next week.", "opts": ["is expected to be passed", "is expected to pass", "expects to be passed", "expected to be passed"], "ans": 0, "why": "be expected to + пассивный инфинитив: is expected to be passed."},
-    {"id": "passive-voice-09", "q": "People believe that he is rich. → He ___ rich.", "opts": ["believes to be", "is believed to be", "is believing to be", "is believed being"], "ans": 1, "why": "Impersonal passive: He is believed to be… (be believed + to-инфинитив)."},
-    {"id": "passive-voice-10", "q": "We ___ the roof repaired last summer.", "opts": ["had", "did", "made", "let"], "ans": 0, "why": "Causative have something done: we had the roof repaired."},
-  ],
-  "gerund-infinitive":[
-    {"id": "gerund-infinitive-01", "q": "I'm looking forward to ___ you next week.", "opts": ["see", "seeing", "saw", "be seeing"], "ans": 1, "why": "look forward TO — to здесь предлог, после него -ing."},
-    {"id": "gerund-infinitive-02", "q": "She suggested ___ a taxi instead of walking.", "opts": ["to take", "taking", "take", "took"], "ans": 1, "why": "suggest + -ing (без to-инфинитива)."},
-    {"id": "gerund-infinitive-03", "q": "He promised ___ the report before Friday.", "opts": ["finishing", "to finish", "finish", "finished"], "ans": 1, "why": "promise + to-инфинитив."},
-    {"id": "gerund-infinitive-04", "q": "I don't mind ___ the washing-up tonight.", "opts": ["to do", "doing", "do", "done"], "ans": 1, "why": "don't mind + -ing."},
-    {"id": "gerund-infinitive-05", "q": "The dog refused ___ out of the car.", "opts": ["getting", "to get", "get", "got"], "ans": 1, "why": "refuse + to-инфинитив."},
-    {"id": "gerund-infinitive-06", "q": "She's used to ___ up at six every morning.", "opts": ["get", "getting", "to get", "got"], "ans": 1, "why": "be used to + -ing = привык(ла); used to + V (без be) = раньше делал."},
-    {"id": "gerund-infinitive-07", "q": "I'd rather ___ the train than drive in this weather.", "opts": ["to take", "taking", "take", "taken"], "ans": 2, "why": "would rather + V без to; сравнение через than + V."},
-    {"id": "gerund-infinitive-08", "q": "I can't help ___ when he starts singing.", "opts": ["to laugh", "laugh", "laughing", "laughed"], "ans": 2, "why": "can't help + -ing = не могу удержаться, чтобы не…"},
-    {"id": "gerund-infinitive-09", "q": "She made me ___ the whole story again.", "opts": ["to tell", "tell", "telling", "told"], "ans": 1, "why": "make + person + V без to."},
-    {"id": "gerund-infinitive-10", "q": "You'd better ___ something before the shops close.", "opts": ["to buy", "buy", "buying", "bought"], "ans": 1, "why": "had better + V без to."},
-  ],
-  "modal-verbs":[
-    {"id": "modal-verbs-01", "q": "You ___ bring a towel — the hotel provides them.", "opts": ["mustn't", "don't have to", "can't", "shouldn't"], "ans": 1, "why": "don't have to = не обязательно; mustn't = запрещено."},
-    {"id": "modal-verbs-02", "q": "You ___ park here — this is a bus stop.", "opts": ["mustn't", "don't have to", "needn't", "might not"], "ans": 0, "why": "mustn't = запрещено (правило, закон)."},
-    {"id": "modal-verbs-03", "q": "I'm not sure where she is. She ___ be in a meeting.", "opts": ["must", "might", "can't", "needn't"], "ans": 1, "why": "might = возможно, но не уверен; must = уверен."},
-    {"id": "modal-verbs-04", "q": "He ___ be at home — his car is outside.", "opts": ["can't", "must", "might", "needn't"], "ans": 1, "why": "must = логичный вывод, почти уверенность."},
-    {"id": "modal-verbs-05", "q": "You ___ me earlier! I would have helped.", "opts": ["should tell", "should have told", "must tell", "had to tell"], "ans": 1, "why": "should have + V3 — упрёк о прошлом (сделал бы, но не сделал)."},
-    {"id": "modal-verbs-06", "q": "She ___ have missed the train — she left home an hour ago.", "opts": ["mustn't", "can't", "shouldn't", "needn't"], "ans": 1, "why": "can't have + V3 = не может быть, чтобы… (уверенное отрицание о прошлом)."},
-    {"id": "modal-verbs-07", "q": "By the time I'm thirty, I ___ to speak three languages.", "opts": ["will can", "will be able", "am able", "will able"], "ans": 1, "why": "will be able to: can не ставится после will (will can ✗)."},
-    {"id": "modal-verbs-08", "q": "You ___ have seen him at the party — he was in Berlin that weekend.", "opts": ["couldn't", "mustn't", "shouldn't", "needn't"], "ans": 0, "why": "couldn't have + V3 = не мог видеть (логически невозможно)."},
-    {"id": "modal-verbs-09", "q": "I ___ rather stay in tonight than go out.", "opts": ["would", "will", "should", "could"], "ans": 0, "why": "would rather + V = предпочтение."},
-    {"id": "modal-verbs-10", "q": "You ___ have bought milk — we already had two bottles.", "opts": ["needn't", "mustn't", "shouldn't", "couldn't"], "ans": 0, "why": "needn't have + V3 = зря сделал (не нужно было, но сделал)."},
-  ],
-  "word-formation":[
-    {"id": "word-formation-01", "q": "Her ___ (decide) surprised everyone.", "opts": ["decide", "decision", "decisive", "decidedly"], "ans": 1, "why": "существительное от decide → decision (после притяжательного her нужно noun)."},
-    {"id": "word-formation-02", "q": "The film was really ___ (enjoy).", "opts": ["enjoy", "enjoyable", "enjoying", "enjoyment"], "ans": 1, "why": "после be + really нужно прилагательное → enjoyable."},
-    {"id": "word-formation-03", "q": "He spoke with great ___ (confident).", "opts": ["confident", "confidence", "confidently", "confiding"], "ans": 1, "why": "после great (прилагательное) нужно существительное → confidence."},
-    {"id": "word-formation-04", "q": "The instructions were so ___ (confuse) that nobody could follow them.", "opts": ["confused", "confusing", "confusion", "confuse"], "ans": 1, "why": "-ing описывает то, что вызывает чувство: confusing instructions."},
-    {"id": "word-formation-05", "q": "They had a terrible ___ (argue) about money last night.", "opts": ["argue", "argument", "arguing", "arguable"], "ans": 1, "why": "после a terrible нужно существительное → argument."},
-    {"id": "word-formation-06", "q": "She is one of the most ___ (success) writers of her generation.", "opts": ["success", "successful", "successfully", "succeed"], "ans": 1, "why": "the most + прилагательное → successful."},
-    {"id": "word-formation-07", "q": "It's ___ (possible) to finish this in one day — we need more time.", "opts": ["possible", "impossible", "possibility", "impossibly"], "ans": 1, "why": "по смыслу нужно отрицание: impossible."},
-    {"id": "word-formation-08", "q": "The ___ (arrive) of the guests was delayed by the storm.", "opts": ["arrive", "arrival", "arriving", "arriver"], "ans": 1, "why": "существительное от arrive → arrival."},
-    {"id": "word-formation-09", "q": "He looked at me ___ (suspicious).", "opts": ["suspicious", "suspicion", "suspiciously", "suspiciousness"], "ans": 2, "why": "описываем глагол looked → наречие suspiciously."},
-    {"id": "word-formation-10", "q": "The manager's ___ (explain) was clear and helpful.", "opts": ["explain", "explanation", "explanatory", "explaining"], "ans": 1, "why": "существительное от explain → explanation."},
-  ],
-  "use-of-english-core":[
-    {"id": "use-of-english-core-01", "q": "I'm really looking forward ___ the weekend.", "opts": ["for", "to", "on", "at"], "ans": 1, "why": "look forward to + noun/-ing."},
-    {"id": "use-of-english-core-02", "q": "It all depends ___ how much time we have.", "opts": ["of", "on", "from", "with"], "ans": 1, "why": "depend on = зависеть от."},
-    {"id": "use-of-english-core-03", "q": "She's very good ___ solving difficult problems.", "opts": ["in", "at", "on", "for"], "ans": 1, "why": "be good at + -ing."},
-    {"id": "use-of-english-core-04", "q": "We ran ___ an old friend at the supermarket yesterday.", "opts": ["into", "onto", "over", "through"], "ans": 0, "why": "run into sb = случайно встретить."},
-    {"id": "use-of-english-core-05", "q": "I can't put ___ with this noise any longer.", "opts": ["up", "on", "off", "in"], "ans": 0, "why": "put up with sth = терпеть."},
-    {"id": "use-of-english-core-06", "q": "There's no point ___ worrying about it now.", "opts": ["to", "in", "for", "of"], "ans": 1, "why": "there's no point in + -ing."},
-    {"id": "use-of-english-core-07", "q": "I'd rather you ___ tell anyone about it.", "opts": ["don't", "didn't", "won't", "not to"], "ans": 1, "why": "I'd rather + you + Past Simple (о действии другого человека)."},
-    {"id": "use-of-english-core-08", "q": "___ working very hard, he still failed the exam.", "opts": ["Despite", "Although", "However", "Because of"], "ans": 0, "why": "despite + noun/-ing; although + целое предложение (подлежащее + сказуемое)."},
-    {"id": "use-of-english-core-09", "q": "Hardly ___ I got home when the phone rang.", "opts": ["had", "have", "did", "was"], "ans": 0, "why": "Hardly + had + подлежащее + V3 … when … — инверсия."},
-    {"id": "use-of-english-core-10", "q": "I need to ___ an appointment with the dentist.", "opts": ["do", "make", "take", "give"], "ans": 1, "why": "устойчивое сочетание: make an appointment."},
-  ],
-};
+    init() {
+      if (this.client) return true;
 
-const ALL=[];
-TOPICS.forEach(function (t) {
-  (BANK[t.id] || []).forEach(function (q) { ALL.push(Object.assign({ topic: t.id }, q)); });
-});
+      if (!window.supabase?.createClient) {
+        throw new Error("Supabase JS library is not loaded.");
+      }
+      if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
+        throw new Error("Supabase configuration is missing.");
+      }
 
-const API=Object.freeze({ TOPICS: TOPICS, BANK: BANK, ALL: ALL });
-if (typeof window !== "undefined") { window.PRACTICE_CONTENT = API; }
-if (typeof module !== "undefined" && module.exports) { module.exports = API; }
+      this.client = window.supabase.createClient(
+        window.SUPABASE_URL,
+        window.SUPABASE_ANON_KEY,
+        {
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true
+          }
+        }
+      );
+
+      // Cache the session in memory. Every operation below reads this cache
+      // instead of calling auth.getUser() (which is a network request).
+      this.client.auth.onAuthStateChange((_event, session) => {
+        this.session = session || null;
+        this.user = session?.user || null;
+      });
+
+      return true;
+    },
+
+    getClient() {
+      if (!this.client) {
+        throw new Error("Supabase client is not initialized.");
+      }
+      return this.client;
+    },
+
+    isSessionFresh(session) {
+      if (!session) return false;
+      const expiresAt = Number(session.expires_at);
+      if (!Number.isFinite(expiresAt) || expiresAt <= 0) return true;
+      return expiresAt * 1000 > Date.now() + 5000;
+    },
+
+    async getSession() {
+      if (this.session && this.isSessionFresh(this.session)) {
+        return this.session;
+      }
+
+      const { data, error } = await this.getClient().auth.getSession();
+      if (error) throw error;
+
+      this.session = data.session || null;
+      this.user = this.session?.user || null;
+      return this.session;
+    },
+
+    // Kept for backwards compatibility. No network: returns the cached user.
+    async getUser() {
+      const session = await this.getSession();
+      return session?.user || null;
+    },
+
+    async requireUserId() {
+      if (this.user?.id) return this.user.id;
+      const session = await this.getSession();
+      const id = session?.user?.id;
+      if (!id) throw new Error("You must be signed in.");
+      return id;
+    },
+
+    async signUp(email, password) {
+      const { data, error } = await this.getClient().auth.signUp({ email, password });
+      if (error) throw error;
+      if (data?.session) {
+        this.session = data.session;
+        this.user = data.session.user || null;
+      }
+      return data;
+    },
+
+    async signIn(email, password) {
+      const { data, error } = await this.getClient().auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      if (data?.session) {
+        this.session = data.session;
+        this.user = data.session.user || null;
+      }
+      return data;
+    },
+
+    async signOut() {
+      const { error } = await this.getClient().auth.signOut();
+      if (error) throw error;
+      this.session = null;
+      this.user = null;
+    },
+
+    onAuthStateChange(callback) {
+      const { data } = this.getClient().auth.onAuthStateChange(callback);
+      return data.subscription;
+    },
+
+    eventTimestamp(record) {
+      const raw = record && (record.ts != null ? record.ts : record.timestamp);
+      let ms = NaN;
+
+      if (typeof raw === "number") ms = raw;
+      else if (typeof raw === "string") ms = Date.parse(raw);
+
+      if (!Number.isFinite(ms) && record && typeof record.day === "string") {
+        ms = Date.parse(record.day + "T12:00:00.000Z");
+      }
+
+      return new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString();
+    },
+
+        async getRecords(table, options = {}) {
+      this.checkTable(table);
+
+      const isEvent = this.eventTables.includes(table);
+      const pageSize = 500;
+      const records = [];
+      const seenIds = new Set();
+      let expectedCount = null;
+      let offset = 0;
+
+      while (true) {
+        let query = this.getClient()
+          .from(table)
+          .select("id, legacy_id, data, created_at, updated_at, deleted_at", { count: isEvent ? null : "exact" });
+
+        if (options && options.since) {
+          // updated_at, not created_at: a tombstone changes an existing row.
+          query = query
+            .gte("updated_at", options.since)
+            .order("updated_at", { ascending: true })
+            .order("id", { ascending: true });
+        } else {
+          query = query
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true });
+        }
+
+        const { data, error, count } = await query.range(offset, offset + pageSize - 1);
+
+        if (error) throw error;
+        if (!Array.isArray(data)) {
+          throw new Error("Supabase returned an incomplete record list for " + table + ".");
+        }
+
+        if (!isEvent) {
+          if (!Number.isInteger(count) || count < 0 || (expectedCount !== null && count !== expectedCount)) {
+            throw new Error("Supabase record count changed or is unavailable for " + table + ".");
+          }
+          expectedCount = count;
+          if (offset >= expectedCount) break;
+          if (data.length === 0 || data.length > expectedCount - offset) {
+            throw new Error("Supabase returned an incomplete record page for " + table + ".");
+          }
+        } else if (data.length === 0) {
+          break;
+        }
+
+        for (const row of data) {
+          if (!row || row.id == null || seenIds.has(String(row.id))) {
+            throw new Error("Supabase returned an invalid or duplicate record page for " + table + ".");
+          }
+          seenIds.add(String(row.id));
+          records.push(row);
+        }
+
+        offset += data.length;
+
+        if (!isEvent) {
+          if (records.length === expectedCount) break;
+        } else if (data.length < pageSize) {
+          break;
+        }
+      }
+
+      return records;
+    },
+
+
+    async saveRecords(table, records) {
+      this.checkTable(table);
+
+      if (!Array.isArray(records) || records.length === 0) return [];
+
+      const userId = await this.requireUserId();
+      const isEvent = this.eventTables.includes(table);
+      const CHUNK = 200;
+      const saved = [];
+
+      for (let i = 0; i < records.length; i += CHUNK) {
+        const rows = records.slice(i, i + CHUNK).map(record => {
+          if (!record || record.id == null || String(record.id) === "") {
+            throw new Error("Every record must have an ID.");
+          }
+
+          const row = {
+            user_id: userId,
+            legacy_id: String(record.id),
+            data: record
+          };
+
+          if (isEvent) row.event_ts = this.eventTimestamp(record);
+          return row;
+        });
+
+        const upsertOptions = { onConflict: "user_id,legacy_id" };
+        // Events are immutable: a second push of the same legacy_id is a no-op.
+        if (isEvent) upsertOptions.ignoreDuplicates = true;
+
+        const { data, error } = await this.getClient()
+          .from(table)
+          .upsert(rows, upsertOptions)
+          .select();
+
+        if (error) throw error;
+        if (Array.isArray(data)) saved.push(...data);
+      }
+
+      return saved;
+    },
+
+    // Kept as an alias for call sites that want to be explicit about events.
+    async saveEvents(table, events) {
+      if (!this.eventTables.includes(table)) {
+        throw new Error("Not an event table: " + table);
+      }
+      return this.saveRecords(table, events);
+    },
+
+    async saveRecord(table, legacyId, record) {
+      this.checkTable(table);
+
+      if (!legacyId) {
+        throw new Error("Record legacy ID is required.");
+      }
+
+      const userId = await this.requireUserId();
+      const isEvent = this.eventTables.includes(table);
+      const row = {
+        user_id: userId,
+        legacy_id: String(legacyId),
+        data: record
+      };
+
+      if (isEvent) row.event_ts = this.eventTimestamp(record);
+
+      const { data, error } = await this.getClient()
+        .from(table)
+        .upsert(row, { onConflict: "user_id,legacy_id" })
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+
+    // Soft delete: writes a tombstone row instead of removing rows that other
+    // devices may still have and might overwrite. Accepts [{ id, deletedAt }].
+    async markDeleted(table, tombstones) {
+      this.checkTable(table);
+
+      const list = (Array.isArray(tombstones) ? tombstones : [])
+        .map(item => typeof item === "string"
+          ? { id: item, deletedAt: Date.now() }
+          : item)
+        .filter(item => item && item.id != null && String(item.id) !== "");
+
+      if (!list.length) return [];
+
+      const userId = await this.requireUserId();
+      const isEvent = this.eventTables.includes(table);
+
+      const rows = list.map(item => {
+        const deletedAt = new Date(Number(item.deletedAt) || Date.now()).toISOString();
+        const data = item.data && typeof item.data === "object" && item.data.id != null
+          ? item.data
+          : { id: String(item.id), deleted: true };
+
+        const row = {
+          user_id: userId,
+          legacy_id: String(item.id),
+          data,
+          deleted_at: deletedAt
+        };
+
+        if (isEvent) row.event_ts = this.eventTimestamp(data);
+        return row;
+      });
+
+      const { data, error } = await this.getClient()
+        .from(table)
+        .upsert(rows, { onConflict: "user_id,legacy_id" })
+        .select();
+
+      if (error) throw error;
+      return data || [];
+    },
+
+    // Backwards-compatible hard delete for single records. Does not delete
+    // "missing" collections anymore — use markDeleted() for that.
+    async deleteRecord(table, legacyId) {
+      this.checkTable(table);
+
+      const userId = await this.requireUserId();
+      const { error } = await this.getClient()
+        .from(table)
+        .delete()
+        .eq("user_id", userId)
+        .eq("legacy_id", String(legacyId));
+
+      if (error) throw error;
+    },
+
+    async getSettings() {
+      const userId = await this.requireUserId();
+
+      const { data, error } = await this.getClient()
+        .from("user_settings")
+        .select("data")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (error) throw error;
+      return data?.data ?? null;
+    },
+
+    async saveSettings(settings) {
+      const userId = await this.requireUserId();
+
+      const { data, error } = await this.getClient()
+        .from("user_settings")
+        .upsert(
+          {
+            user_id: userId,
+            data: settings
+          },
+          {
+            onConflict: "user_id"
+          }
+        )
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+
+    checkTable(table) {
+      if (!this.tables.includes(table) && !this.eventTables.includes(table)) {
+        throw new Error("Unknown table: " + table);
+      }
+    }
+  };
+
+  window.supabaseStore = store;
+})();
+</file>
+
+<file path="practice-content.js">
+(function () {
+  "use strict";
+
+  const task = (id, level, type, prompt, answer, explanation, mistakeReason, extra = {}) => ({
+    id,
+    level,
+    type,
+    prompt,
+    answer,
+    explanation,
+    mistakeReason,
+    ...extra
+  });
+
+  const topic = (id, title, category, questions) => ({
+    id,
+    title,
+    category,
+    questions
+  });
+
+  const READING_LIBRARY = "When the old post office closed, residents worried that the building would remain empty. Instead, the council turned it into a public library with study rooms, a small café and free evening classes. The library is busiest after work, when people come to read, use the computers or meet their neighbours. Although it cannot solve every problem in the area, it has become a welcoming place where people can learn at their own pace.";
+
+  const LISTENING_STATION = "Hi, this is the station information. The 18:40 train to Manchester is delayed by about twenty minutes because of a signal problem. Passengers are asked to wait on Platform 3. If the delay goes beyond half an hour, a replacement bus will leave from the main entrance.";
+
+  window.PRACTICE_PACKS = [{
+    id: "b1-b2-core",
+    version: 2,
+    topics: [
+      topic("tenses", "Tenses", "grammar", [
+        task("tenses-b1-choice", "B1", "multiple-choice", "I ___ her since we were at school.", "have known", "Глагол know обычно не употребляется в длительной форме. Since обозначает период от прошлого до настоящего, поэтому нужен Present Perfect.", "После since здесь требуется Present Perfect; форма have been knowing не подходит для stative verb.", { options: ["know", "knew", "have known", "am knowing"] }),
+        task("tenses-b1-gap", "B1", "gap-filling", "At eight o'clock last night, we ___ dinner.", "were having", "Past Continuous описывает действие, которое было в процессе в определённый момент в прошлом.", "Past Simple обычно обозначает завершённое событие, а не действие в процессе в указанное время.", { answers: ["were having"] }),
+        task("tenses-b1plus-error", "B1+", "error-correction", "Correct the one tense mistake: I am working at this company since May.", "I have been working at this company since May.", "Since May задаёт период, начавшийся в прошлом и продолжающийся сейчас: Present Perfect Continuous.", "Present Continuous не сочетается с периодом, начинающимся в прошлом с since.", { answers: ["I have worked at this company since May."] }),
+        task("tenses-b2-transform", "B2", "sentence-transformation", "Rewrite using SINCE: We last saw each other in 2022.", "We haven't seen each other since 2022.", "Конструкция haven't seen ... since передаёт период от последней встречи до настоящего момента.", "Не используйте Past Simple с since, когда действие не происходило с указанного момента до сих пор.", { keyword: "SINCE", answers: ["We have not seen each other since 2022.", "We haven't seen one another since 2022.", "We have not seen one another since 2022.", "We haven't seen each other since 2022"] })
+      ]),
+      topic("conditionals", "Conditionals", "grammar", [
+        task("conditionals-b1-choice", "B1", "multiple-choice", "If it ___ tomorrow, we'll have the picnic indoors.", "rains", "В First Conditional после if используется Present Simple, а в главной части — will + infinitive.", "После if в условии о будущем обычно не ставится will.", { options: ["will rain", "rains", "would rain", "rained"] }),
+        task("conditionals-b1-gap", "B1", "gap-filling", "If I ___ (have) more free time, I would learn Italian.", "had", "Second Conditional: if + Past Simple, would + infinitive. Форма относится к воображаемой ситуации в настоящем.", "Форма have не согласуется с конструкцией would learn в Second Conditional.", { answers: ["had"] }),        task("conditionals-b1plus-error", "B1+", "error-correction", "Correct the one mistake: If I will see Sam, I'll give him your message.", "If I see Sam, I'll give him your message.", "В First Conditional в придаточной части с if употребляется Present Simple.", "Will в if-clause часто ошибочно ставят потому, что речь идёт о будущем.", { answers: ["If I see Sam, I will give him your message."] }),
+        task("conditionals-b2-transform", "B2", "sentence-transformation", "Rewrite using IF: I didn't take a map, so I got lost.", "If I had taken a map, I wouldn't have got lost.", "Это Third Conditional: if + Past Perfect описывает нереальное условие в прошлом; would have + V3 — его результат.", "Не смешивайте реальное прошедшее событие с формой Second Conditional.", { keyword: "IF", answers: ["If I had taken a map, I would not have got lost.", "If I had taken a map, I wouldn't have gotten lost.", "If I had taken a map, I would not have gotten lost."] })
+      ]),
+      topic("passive-voice", "Passive Voice", "grammar", [
+        task("passive-b1-choice", "B1", "multiple-choice", "The first modern Olympic Games ___ in Athens in 1896.", "were held", "Для Passive Voice используйте be + past participle. Здесь требуется Past Simple Passive во множественном числе.", "Вариант с held без вспомогательного be является активной формой и не подходит к подлежащему the Games.", { options: ["held", "were held", "have held", "are holding"] }),
+        task("passive-b1-gap", "B1", "gap-filling", "All the invitations ___ (send) yesterday.", "were sent", "Past Simple Passive образуется как was/were + V3. Подлежащее invitations стоит во множественном числе.", "Не забудьте форму be и используйте третью форму send — sent.", { answers: ["were sent"] }),
+        task("passive-b1plus-error", "B1+", "error-correction", "Correct the one mistake: The results announced yesterday.", "The results were announced yesterday.", "Для пассивного Past Simple нужен вспомогательный глагол were перед V3 announced.", "В английском нельзя образовать эту пассивную форму только причастием без be.", { answers: ["The results were announced yesterday."] }),
+        task("passive-b2-transform", "B2", "sentence-transformation", "Rewrite in the passive using BEING: They are repairing the road this week.", "The road is being repaired this week.", "Present Continuous Passive образуется как am/is/are being + V3.", "Не опускайте being: без него пропадает значение действия, происходящего сейчас.", { keyword: "BEING", answers: ["The road is being repaired this week by them."] })
+      ]),
+      topic("gerund-infinitive", "Gerund and Infinitive", "grammar", [
+        task("gerund-b1-choice", "B1", "multiple-choice", "Maya enjoys ___ novels in English before bed.", "reading", "После enjoy используется герундий — глагол с окончанием -ing.", "После enjoy не ставится to + infinitive.", { options: ["read", "to read", "reading", "reads"] }),
+        task("gerund-b1-gap", "B1", "gap-filling", "Leo decided ___ (apply) for the course.", "to apply", "После decide используется to + infinitive.", "Не путайте decide to do с глаголами, после которых нужен герундий, например enjoy doing.", { answers: ["to apply"] }),
+        task("gerund-b1plus-error", "B1+", "error-correction", "Correct the one mistake: We look forward to meet your team.", "We look forward to meeting your team.", "В look forward to слово to — предлог, поэтому после него используется герундий.", "Не всякое to перед глаголом является частью инфинитива.", { answers: ["We look forward to meeting your team.", "We look forward to meeting the team."] }),
+        task("gerund-b2-transform", "B2", "sentence-transformation", "Rewrite using REGRETTED: She was sorry that she hadn't attended the lecture.", "She regretted not attending the lecture.", "Regret + gerund выражает сожаление о действии в прошлом; not attending соответствует hadn't attended.", "После regretted в этом значении используется герундий, а не to attend.", { keyword: "REGRETTED", answers: ["She regretted not having attended the lecture."] })
+      ]),      topic("modal-verbs", "Modal Verbs", "grammar", [
+        task("modals-b1-choice", "B1", "multiple-choice", "In this building, visitors ___ show their ID at reception; it is a rule.", "must", "Must выражает обязательное требование. После модального глагола используется инфинитив без to.", "Не добавляйте окончание -s к основному глаголу после must.", { options: ["must", "must to", "musts", "should to"] }),
+        task("modals-b1-gap", "B1", "gap-filling", "You ___ (not / have to) bring any food; lunch is provided.", "don't have to", "Don't have to означает отсутствие необходимости. Это не запрет.", "Mustn't означало бы «нельзя», а здесь говорится, что действие необязательно.", { answers: ["don't have to", "do not have to"] }),
+        task("modals-b1plus-error", "B1+", "error-correction", "Correct the one mistake: You mustn't have bought any milk; there's plenty in the fridge.", "You needn't have bought any milk; there's plenty in the fridge.", "Needn't have + V3 означает, что действие произошло, но оказалось ненужным.", "Mustn't have обычно не выражает ненужное совершённое действие; mustn't означает запрет.", { answers: ["You need not have bought any milk; there's plenty in the fridge."] }),
+        task("modals-b2-transform", "B2", "sentence-transformation", "Rewrite using NEEDN'T: Mia booked a taxi, but it wasn't necessary because I drove her.", "Mia needn't have booked a taxi; I drove her.", "Needn't have + V3 показывает, что Mia заказала такси, но в этом не было необходимости.", "Don't need to относится к необходимости в настоящем или будущем и не передаёт тот же смысл о завершённом действии.", { keyword: "NEEDN'T", answers: ["Mia need not have booked a taxi; I drove her."] })
+      ]),
+      topic("articles-prepositions", "Articles and Prepositions", "grammar", [
+        task("articles-b1-choice", "B1", "multiple-choice", "Our train arrives ___ Platform 4 at 6:15.", "at", "С конкретным номером платформы обычно используется предлог at.", "On чаще используется с поверхностью или названием транспорта, но не с номером платформы в этой конструкции.", { options: ["at", "in", "on", "to"] }),
+        task("articles-b1-article-choice", "B1", "multiple-choice", "My cousin is ___ architect in a small design firm.", "an", "Перед architect ставится an: слово начинается с гласного звука /ɑː/.", "Артикль выбирается по первому звуку следующего слова, а не только по написанию.", { options: ["a", "an", "the", "no article"] }),
+        task("articles-b1-gap", "B1", "gap-filling", "Ella is interested ___ learning about marine life.", "in", "Устойчивое сочетание: be interested in something или doing something.", "Не переносите предлог из родного языка: после interested нужен in.", { answers: ["in"] }),
+        task("articles-b1plus-error", "B1+", "error-correction", "Correct the one mistake: We discussed about the new schedule after lunch.", "We discussed the new schedule after lunch.", "Глагол discuss употребляется непосредственно с дополнением, без about.", "About ошибочно добавляют по аналогии с talk about.", { answers: ["We discussed the new schedule after lunch."] }),
+        task("articles-b2-transform", "B2", "sentence-transformation", "Rewrite using FOR: The last time I went to a concert was two years ago.", "I haven't been to a concert for two years.", "Present Perfect с for описывает период, в течение которого событие не происходило.", "Не используйте Past Simple с for, когда период продолжается до настоящего момента.", { keyword: "FOR", answers: ["I have not been to a concert for two years."] })
+      ]),
+      topic("word-formation", "Word Formation", "vocabulary", [
+        task("word-formation-b1", "B1", "word-formation", "The guide gave us a ___ explanation of the route. (USE)", "useful", "Нужно прилагательное после a и перед существительным explanation. Useful образовано от use.", "Use — существительное или глагол; здесь нужна форма-прилагательное.", { baseWord: "USE", answers: ["useful"] }),        task("word-formation-b1plus", "B1+", "word-formation", "We were impressed by her ___ to solve the problem quickly. (ABLE)", "ability", "После her нужна форма существительного: ability.", "Able — прилагательное, а в этой позиции после притяжательного местоимения требуется существительное.", { baseWord: "ABLE", answers: ["ability"] }),
+        task("word-formation-b2", "B2", "word-formation", "The new system should ___ the process for staff. (SIMPLE)", "simplify", "После should требуется базовая форма глагола. Simplify означает «упростить».", "Simple — прилагательное; в этой конструкции нужен глагол.", { baseWord: "SIMPLE", answers: ["simplify"] }),
+        task("word-formation-b2-error", "B2", "error-correction", "Correct the word-form mistake: The instructions were confusion, so we asked for help.", "The instructions were confusing, so we asked for help.", "Confusing описывает инструкции, которые вызывают замешательство. Confused описывало бы чувства людей.", "Confusion — существительное, поэтому оно не может здесь заменить прилагательное.", { answers: ["The instructions were confusing, so we asked for help."] })
+      ]),
+      topic("phrasal-verbs", "Phrasal Verbs", "vocabulary", [
+        task("phrasal-b1-choice", "B1", "multiple-choice", "We had to ___ the meeting until Friday because the manager was ill.", "put off", "Put off означает отложить событие или действие на более позднее время.", "Put out означает потушить или выпустить, а не перенести встречу.", { options: ["put off", "put out", "put up", "put on"] }),
+        task("phrasal-b1plus-gap", "B1+", "gap-filling", "Could you ___ this word ___ in a dictionary?", "look up", "Look up a word означает найти его значение в справочнике. Частицы разделяют глагол и дополнение this word.", "Look for означает искать, но в данном предложении требуется найти информацию о слове.", { answers: ["look up"], displayAnswer: "look this word up" }),
+        task("phrasal-b2-error", "B2", "error-correction", "Correct the one mistake: We ran out the printer paper during the exam.", "We ran out of the printer paper during the exam.", "Единственная ошибка — пропущен предлог of. Фразовый глагол run out of + существительное означает «закончиться» (о запасе). Без of фраза неверна.", "Фразовый глагол run out требует предлога of перед дополнением, когда речь о закончившемся запасе.", { answers: ["We ran out of printer paper during the exam."] }),
+        task("phrasal-b2-transform", "B2", "sentence-transformation", "Rewrite using CARRY: Please continue working while I answer this call.", "Please carry on working while I answer this call.", "Carry on doing something означает продолжать делать что-либо.", "После carry on используется герундий, а не инфинитив с to.", { keyword: "CARRY", answers: ["Please carry on working while I answer this call."] })
+      ]),
+           topic("collocations", "Collocations", "vocabulary", [
+        task("collocations-b1-order", "B1", "gap-filling", "Собери устойчивое сочетание из слов в любом порядке: decision · a · make", "make a decision", "Make a decision — устойчивое сочетание. В этом задании порядок слов в списке не важен, важны сами слова и их форма.", "Do a decision или take a decision звучат неестественно: с decision закреплён глагол make.", { orderFree: true }),
+        task("collocations-b1-choice", "B1", "multiple-choice", "Before accepting the job, take time to ___ a decision.", "make", "В английском говорят make a decision.", "Do a decision — буквальный перенос сочетания из некоторых других языков.", { options: ["make", "do", "take", "build"] }),
+        task("collocations-b1plus-gap", "B1+", "gap-filling", "Heavy ___ caused delays on the roads this morning.", "rain", "Heavy rain — устойчивое сочетание для сильного дождя.", "Strong rain понятно, но не является обычным нейтральным сочетанием в английском.", { answers: ["rain"] }),
+        task("collocations-b2-error", "B2", "error-correction", "Correct the collocation mistake: I did a mistake when I did my homework.", "I made a mistake when I did my homework.", "В английском говорят make a mistake. Сочетание do homework при этом корректно.", "Вспомогательный глагол do используется с homework, но существительное mistake сочетается с make.", { answers: ["I made a mistake while doing my homework."] }),        task("collocations-b2-transform", "B2", "sentence-transformation", "Rewrite using MADE: The committee reached a unanimous decision.", "The committee made a unanimous decision.", "Make a decision — нормативное сочетание, сохраняющее смысл исходного предложения.", "Не заменяйте make на do в сочетании со словом decision.", { keyword: "MADE", answers: ["The committee made a unanimous decision."] })
+      ]),
+      topic("dependent-prepositions", "Dependent Prepositions", "vocabulary", [
+        task("dependent-b1-choice", "B1", "multiple-choice", "Nadia is very good ___ explaining difficult ideas clearly.", "at", "После be good в значении «уметь» используется предлог at.", "Good in обычно не используется с герундием в значении навыка.", { options: ["at", "in", "for", "with"] }),
+        task("dependent-b1plus-gap", "B1+", "gap-filling", "The team is responsible ___ checking every application.", "for", "Устойчивое сочетание: be responsible for something или doing something.", "Не выбирайте to по аналогии с другими прилагательными; после responsible нужен for.", { answers: ["for"] }),
+        task("dependent-b2-error", "B2", "error-correction", "Correct the preposition mistake: Oliver insisted to paying for dinner.", "Oliver insisted on paying for dinner.", "Insist on + gerund означает настаивать на чём-либо.", "После insist в этой конструкции используется on, а не to.", { answers: ["Oliver insisted on paying for dinner."] }),
+        task("dependent-b2-gap", "B2", "gap-filling", "The residents complained ___ the noise from the construction site.", "about", "Complain about something означает жаловаться на что-либо.", "Complain to someone используется, когда указывается адресат жалобы; здесь речь о причине.", { answers: ["about"] })
+      ]),
+      topic("synonyms", "Synonyms", "vocabulary", [
+        task("synonyms-b1-choice", "B1", "multiple-choice", "The instructions were vague, so nobody knew exactly what to do. Choose the closest meaning of vague.", "unclear", "Vague означает неясный или недостаточно конкретный; здесь это подтверждает вторая часть предложения.", "Quiet и ordinary не передают значение отсутствия ясности.", { options: ["unclear", "quiet", "ordinary", "polite"] }),
+        task("synonyms-b1plus-gap", "B1+", "gap-filling", "Replace VERY INTERESTING with a single adjective: The documentary was very interesting. (CAPTIVATING)", "captivating", "Captivating означает «захватывающий» и естественно описывает документальный фильм.", "Very interesting понятно, но задание просит заменить это сочетание одним более выразительным прилагательным.", { answers: ["captivating"] }),
+        task("synonyms-b2-error", "B2", "error-correction", "Correct the imprecise word choice: The service at the hotel was very bad.", "The service at the hotel was very poor.", "Poor — более точный и естественный синоним bad для оценки качества обслуживания.", "Прямой синоним сохраняет смысл, но poor звучит точнее в этом контексте.", { answers: ["The service at the hotel was very poor.", "The hotel service was very poor."] }),
+        task("synonyms-b2-transform", "B2", "sentence-transformation", "Rewrite using RELIABLE: You can trust this source of information.", "This is a reliable source of information.", "Reliable означает «надёжный», то есть такой, которому можно доверять.", "Не путайте reliable с available: доступность не гарантирует надёжность.", { keyword: "RELIABLE", answers: ["This source of information is reliable."] })
+      ]),
+
+      topic("use-of-english-core", "Use of English", "use-of-english", [        task("uoe-b1-choice", "B1", "multiple-choice", "___ these problems, we delivered the project on time.", "Despite", "Despite + существительное или -ing выражает контраст. Although требует полного предложения; However — наречие-связка с запятой; Because of выражает причину, а не контраст.", "Частая ошибка — путать Despite с Because of: здесь смысл уступительный, а не причинный.", { passage: "Our team had a difficult month. The deadline was moved twice, and two colleagues were ill.", options: ["Despite", "Although", "However", "Because of"] }),
+        task("uoe-b1plus-gap", "B1+", "gap-filling", "Nobody has repaired it yet, so for a week we ___ (use) the printer on the first floor.", "have been using", "Период до настоящего момента и активное действие, которое продолжается сейчас: Present Perfect Continuous (have been + V-ing).", "Past Simple (used) не показывает, что ситуация продолжается сейчас.", { passage: "The printer on the second floor has been broken for a week.", answers: ["have been using"] }),
+        task("uoe-b2-choice", "B2", "multiple-choice", "Had we known about the cancellation, we ___ a taxi instead.", "would have taken", "Had + Past Perfect — инверсия третьего условного: If we had known → we would have taken.", "Would take относится к настоящему; здесь нужна нереальная ситуация в прошлом.", { passage: "The train was cancelled at the last minute. Several passengers missed an important meeting.", options: ["would have taken", "took", "will take", "would take"] }),
+        task("uoe-b2-transform", "B2", "sentence-transformation", "Rewrite using DESPITE: Although it was raining, they went for a walk.", "Despite the rain, they went for a walk.", "Despite + существительное: despite the rain. После despite нельзя ставить полное предложение с подлежащим и глаголом.", "Despite was raining ✗ — нужна именная конструкция или -ing, а не придаточное.", { keyword: "DESPITE", answers: ["Despite the rain they went for a walk."] })
+      ]),
+
+            {
+        ...topic("spoken-english", "Spoken English (Slang Mode)", "vocabulary", [
+          task("spoken-b1-gap", "B1", "gap-filling", "Заполни пропуск нейтральной формой: I'm ___ call you later.", "going to", "Going to — нейтральная форма для планов. Gonna — разговорная запись того же, уместная в речи и переписке с друзьями.", "Gonna в тесте или письме считается разговорной записью; нейтрально пишем going to.", {
+            slang: { casual: "I'm gonna call you later.", neutral: "I'm going to call you later.", note: "Gonna — устная форма going to: нормально с друзьями, но в тесте и письме пишем going to.", slangId: "gonna" }
+          }),
+          task("spoken-b1plus-choice", "B1+", "multiple-choice", "Друг спрашивает: «Wanna grab a coffee?». Какой вопрос нейтральный?", "Do you want to grab a coffee?", "Wanna — устное сокращение want to. Нейтральный вопрос: Do you want to…?", "Wanna звучит естественно в речи, но не является нейтральной письменной формой.", {
+            options: ["Do you want to grab a coffee?", "Do you wanna grab a coffee?", "Do you grab a coffee?", "Will you grab a coffee?"],
+            slang: { casual: "Wanna grab a coffee?", neutral: "Do you want to grab a coffee?", note: "Wanna — устная форма want to; в вежливом или формальном вопросе используем Do you want to…?", slangId: "wanna" }
+          }),
+          task("spoken-b2-transform", "B2", "sentence-transformation", "Перепиши нейтрально, сохранив смысл, с ключевым словом GOING TO: Gonna be late, sorry.", "I'm going to be late, sorry.", "Gonna — разговорная форма going to; в нейтральной записи пишем полностью I'm going to be late. Извинение — отдельная фраза в конце.", "Опущенное подлежащее и gonna допустимы в переписке с друзьями, но не в деловом письме.", {
+            keyword: "GOING TO",
+            slang: { casual: "Gonna be late, sorry!", neutral: "I'm going to be late, sorry.", note: "Опущенное подлежащее и gonna — разговорная переписка. В деловом письме пиши полные формы.", slangId: "gonna" }
+          }),
+          task("spoken-b2-choice", "B2", "multiple-choice", "Ты случайно отправил коллеге не тот файл. Какое нейтральное извинение подходит лучше всего?", "I'm sorry, it was my mistake.", "Нейтральная формула извинения — I'm sorry, it was my mistake. My bad звучит легкомысленно для рабочей ситуации.", "Разговорная реакция выглядит естественно, но в деловом контексте может показаться небрежной.", {
+            options: ["Oops, my bad!", "I'm sorry, it was my mistake.", "No biggie.", "Whatever."],
+            slang: { casual: "Oops, my bad!", neutral: "Oops, I'm sorry. That was my mistake.", note: "My bad — дружеское «моя вина». Для коллеги по работе лучше нейтральная формула.", slangId: "my-bad" }
+          }),
+          task("spoken-b2-gap", "B2", "gap-filling", "Замени kinda нейтральным вариантом: The film was ___ boring, but the ending was good.", "a bit", "Kinda — разговорная форма kind of. В нейтральной речи и письме подойдут a bit, rather, somewhat, slightly.", "Kinda уместна в живом разговоре, но в эссе смягчение лучше передать через a bit или rather.", {
+            answers: ["a bit", "rather", "somewhat", "a little", "slightly"],
+            slang: { casual: "The film was kinda boring, but the ending was good.", neutral: "The film was a bit boring, but the ending was good.", note: "Kinda уместна в живом разговоре; в отчёте или эссе выбирай a bit или rather.", slangId: "kinda" }
+          })
+        ]),
+        slangOnly: true
+      },
+      topic("reading-library", "Reading: short texts", "reading", [
+        task("reading-b1-main", "B1", "multiple-choice", "Why has the new library become useful to local residents?", "It gives residents more space to meet and study.", "В тексте сказано: study rooms, café и бесплатные занятия; люди приходят читать, работать за компьютером и встречать соседей.", "Не выбирайте вариант, который звучит логично, но в тексте не упоминается.", { evidence: [1, 2], subskill: "detail", passage: READING_LIBRARY, options: ["It gives residents more space to meet and study.", "It replaces every book with an online course.", "It is only open to university students."] }),
+        task("reading-b1plus-detail", "B1+", "multiple-choice", "What was the residents' main worry when the post office closed?", "that the building would remain empty", "В первом предложении текста: люди боялись, что здание останется пустым.", "Тревога жителей — не о цене или закрытии кафе, а о судьбе здания.", { evidence: [0], subskill: "detail", passage: READING_LIBRARY, options: ["that the building would remain empty", "that the library would be too expensive", "that the café would close", "that the classes would be cancelled"] }),
+        task("reading-b2-inference", "B2", "multiple-choice", "What does the phrase «at their own pace» suggest?", "people can learn when and how fast they want", "Выражение at their own pace означает в удобном для себя темпе; это вывод из описания вечерних занятий и свободного посещения.", "Не переносите значение «обязательный темп» из других контекстов.", { evidence: [3], subskill: "inference", passage: READING_LIBRARY, options: ["people must finish lessons quickly", "people can learn when and how fast they want", "people need a teacher for every class", "people pay for each hour"] })
+      ]),
+
+      topic("listening-announcements", "Listening: announcements", "listening", [        task("listening-b1-detail", "B1", "multiple-choice", "Why is the 18:40 train to Manchester delayed?", "a signal problem", "В объявлении прямо сказано: because of a signal problem.", "Правдоподобная причина (погода, забастовка) не упоминается в записи.", { evidence: [1], subskill: "detail", audio: LISTENING_STATION, options: ["a signal problem", "bad weather", "a strike", "a broken carriage"] }),
+        task("listening-b1plus-detail", "B1+", "multiple-choice", "Where should passengers wait?", "on Platform 3", "Passengers are asked to wait on Platform 3.", "Главный вход упоминается только для автобуса, а не для ожидания поезда.", { evidence: [2], subskill: "detail", audio: LISTENING_STATION, options: ["on Platform 3", "at the main entrance", "in the café", "on the replacement bus"] }),
+        task("listening-b2-inference", "B2", "multiple-choice", "What will happen if the delay goes beyond half an hour?", "A replacement bus will leave from the main entrance.", "Условие if the delay goes beyond half an hour ведёт к отправлению автобуса от главного входа.", "Не путайте действие при условии с предположением о другом исходе; в записи нет слов о возврате денег или отмене.", { evidence: [3], subskill: "inference", audio: LISTENING_STATION, options: ["Passengers will get a refund automatically.", "A replacement bus will leave from the main entrance.", "The train will be cancelled.", "Passengers will need to buy new tickets."] })
+      ]),
+
+      topic("writing-opinion-email", "Writing: opinion and email", "writing", [
+        task("writing-b1plus-opinion", "B1+", "open-response", "Write 80–100 words. Should schools teach practical skills, such as cooking and managing money? Give your opinion, one reason and one example.", "In my opinion, schools should teach practical skills because they prepare students for daily life. For example, many young people struggle to manage a budget or cook a simple meal when they leave home. Learning these skills at school would give everyone a fairer start.", "Эссе B2 строится так: мнение → причина → пример → вывод. Связки используй естественно: In my opinion, For example, As a result.", "Частая ошибка — пересказать тему без собственного мнения или дать несколько несвязанных причин.", { checklist: ["Чёткое мнение в первой фразе", "Одна причина, выраженная через because или since", "Один конкретный пример (For example…)", "Вывод, который повторяет мнение другими словами", "80–100 слов"] }),
+        task("writing-b2-email", "B2", "open-response", "Write an email (100–120 words) to your manager asking to change your working hours next month. Explain the reason politely and suggest a solution.", "Dear Mr Hughes, I am writing to ask whether I could change my working hours next month. I have a regular appointment on Tuesday mornings, so I would like to start work at 11 instead of 9 on those days. I would be happy to make up the time on Fridays and to keep you informed. Thank you for considering my request. I look forward to hearing from you. Kind regards, Anna", "Формальное письмо: вежливое обращение, ясная просьба в первом абзаце, причина без лишних подробностей, конкретное решение и формальное завершение.", "Сокращения (I'd, can't) и просьба без объяснения делают письмо неформальным или неполным.", { checklist: ["Формальное приветствие и завершение", "Просьба указана в первом абзаце", "Вежливое объяснение причины", "Конкретное предложение решения", "Без сокращений: I would вместо I'd"] })
+      ])
+    ]
+  }];
+   window.PRACTICE_PACKS.push({
+    id: "b1-b2-advanced",
+    version: 1,
+    topics: [
+      topic("reported-speech", "Reported Speech", "grammar", [
+        task("reported-b1-choice", "B1", "multiple-choice", "She said that she ___ tired after the flight.", "was", "Прямая речь была в Present Simple, а глагол say стоит в Past Simple, поэтому в косвенной речи время сдвигается назад: is → was.", "В косвенной речи после said время обычно сдвигается назад: is → was, will → would, can → could.", { options: ["was", "is", "has been", "will be"] }),
+        task("reported-b1-gap", "B1", "gap-filling", "He told me he ___ (be) busy that day.", "was", "После told (Past Simple) нужен обратный сдвиг: am / is → was. That day заменяет today.", "В косвенной речи прямое am / is превращается в was, а не остаётся в настоящем времени.", { answers: ["was"] }),
+        task("reported-b1plus-error", "B1+", "error-correction", "Correct the one mistake: She asked me where did I live.", "She asked me where I lived.", "В косвенном вопросе сохраняется прямой порядок слов: where I lived, без вспомогательного did.", "В indirect questions не бывает инверсии: где подлежащее, там и глагол; did опускается.", { answers: ["She asked me where I lived."] }),
+        task("reported-b2-choice", "B2", "multiple-choice", "The manager insisted ___ the report before Friday.", "on finishing", "После insist в значении «настаивать на» нужен предлог on + -ing: insist on doing something.", "Конструкция insist on + -ing: предлог on обязателен, а после него используется герундий.", { options: ["on finishing", "to finish", "finish", "that finishing"] }),
+        task("reported-b2-transform", "B2", "sentence-transformation", "Rewrite as reported speech, starting with HE SAID: 'I will call you tomorrow.'", "He said he would call me the next day.", "Will сдвигается в would, а tomorrow — в the next day / the following day.", "Не забудьте сдвинуть время (will → would) и заменить слова-указатели времени: tomorrow → the next day.", { keyword: "HE SAID", answers: ["He said that he would call me the next day.", "He said he would call me the following day.", "He said that he would call me the following day."] })
+      ]),
+      topic("relative-clauses", "Relative Clauses", "grammar", [
+        task("relative-b1-choice", "B1", "multiple-choice", "The café ___ we had breakfast has just closed.", "where", "Where заменяет «в котором» и вводит придаточное о месте: the café where we had breakfast.", "Which не подходит: после него нужен предлог in which. Для места используйте where.", { options: ["where", "which", "who", "whose"] }),
+        task("relative-b1-gap", "B1", "gap-filling", "The woman ___ car was stolen called the police.", "whose", "Whose показывает принадлежность: her car — whose car.", "Whose = «чей»; здесь речь о машине женщины, а не о самой женщине.", { answers: ["whose"] }),
+        task("relative-b1plus-error", "B1+", "error-correction", "Correct the one mistake: The book which I bought it yesterday is very useful.", "The book which I bought yesterday is very useful.", "Which в этом предложении — дополнение глагола bought, поэтому местоимение it лишнее.", "Если relative pronoun уже является дополнением, повторять объект (it, him) нельзя.", { answers: ["The book that I bought yesterday is very useful.", "The book I bought yesterday is very useful."] }),
+        task("relative-b2-choice", "B2", "multiple-choice", "My sister, ___ lives in Canada, is visiting us next month.", "who", "После запятой идёт non-defining relative clause: that в таких придаточных не используется, для людей нужен who.", "В non-defining relative clauses (с запятыми) that запрещён — только who / which.", { options: ["who", "which", "that", "whose"] }),
+        task("relative-b2-transform", "B2", "sentence-transformation", "Combine the sentences using WHO: I met a designer. She works for a big studio.", "I met a designer who works for a big studio.", "Придаточное с who заменяет местоимение she: I met a designer who works for a big studio.", "Не сохраняйте she: придаточное предложение само становится вторым предложением с подлежащим who.", { keyword: "WHO", answers: ["I met a designer who works for a big studio."] })
+      ]),
+      topic("inversion", "Inversion", "grammar", [
+        task("inversion-b1plus-choice", "B1+", "multiple-choice", "Never ___ such a beautiful sunset.", "have I seen", "После Never в начале предложения нужен инверсионный порядок: вспомогательный глагол перед подлежащим.", "Never — отрицательное наречие в начале; тогда auxiliary (have) ставится перед I.", { options: ["have I seen", "I have seen", "did I saw", "I saw"] }),
+        task("inversion-b1plus-gap", "B1+", "gap-filling", "Hardly had we sat down ___ the phone rang.", "when", "Конструкция Hardly had … when …: «не успели … как …».", "После hardly всегда следует when, а не than.", { answers: ["when"] }),
+        task("inversion-b2-choice", "B2", "multiple-choice", "Not only ___ the exam, but she also got the highest mark.", "did she pass", "После Not only в начале идёт инверсия: did + подлежащее + глагол.", "Not only требует порядка did she pass, а не she passed.", { options: ["did she pass", "she passed", "she did pass", "passed she"] }),
+        task("inversion-b2-choice-2", "B2", "multiple-choice", "___ about the traffic, I would have left earlier.", "Had I known", "Условная инверсия: Had I known = If I had known.", "В условной инверсии вместо if используется Had + подлежащее + V3.", { options: ["Had I known", "If I would know", "Did I know", "Had known I"] }),
+        task("inversion-b2-error", "B2", "error-correction", "Correct the one mistake: No sooner I had arrived than the meeting started.", "No sooner had I arrived than the meeting started.", "No sooner в начале требует инверсии: had I arrived.", "После No sooner нужен порядок had + подлежащее; than остаётся.", { answers: ["No sooner had I arrived than the meeting started."] }),
+        task("inversion-b2-transform", "B2", "sentence-transformation", "Rewrite beginning with RARELY: I rarely watch television in the morning.", "Rarely do I watch television in the morning.", "Rarely в начале предложения требует инверсии: do I watch.", "С Rarely в начале появляется do + подлежащее + инфинитив.", { keyword: "RARELY", answers: ["Rarely do I watch TV in the morning."] })
+      ]),
+      topic("mixed-conditionals", "Mixed Conditionals", "grammar", [
+        task("mixed-b1plus-choice", "B1+", "multiple-choice", "If I had studied medicine, I ___ a doctor now.", "would be", "Условие относится к прошлому (had studied), а результат — к настоящему (now): would + infinitive.", "Если в результате есть now, нужен would be, а не would have been.", { options: ["would be", "would have been", "will be", "am"] }),
+        task("mixed-b2-choice", "B2", "multiple-choice", "If she ___ more confident, she would have spoken at the meeting.", "were", "Условие о настоящем (were), результат — о прошлом (would have spoken).", "Для нереального настоящего после if используется were (или was в разговорной речи), а не had been.", { options: ["were", "had been", "is", "would be"] }),
+        task("mixed-b2-gap", "B2", "gap-filling", "If I ___ (not / miss) the bus, I would be at work now.", "hadn't missed", "Прошлое условие (Past Perfect) + результат в настоящем (would be now).", "Условие в прошлом требует had not missed; результат now — would be, а не would have been.", { answers: ["had not missed"] }),
+        task("mixed-b2-error", "B2", "error-correction", "Correct the one mistake: If I would have more time, I would travel more.", "If I had more time, I would travel more.", "В if-clause не используется would: Second Conditional — if + Past Simple.", "После if в условной части would не ставится — только Past Simple.", { answers: ["If I had more time, I would travel more."] }),
+        task("mixed-b2-transform", "B2", "sentence-transformation", "Rewrite using IF: I don't have a car, so I didn't drive you home yesterday.", "If I had a car, I would have driven you home yesterday.", "Настоящее условие (had a car) и прошлый результат (would have driven).", "Условие о настоящем — Past Simple (had), результат о прошлом — would have + V3.", { keyword: "IF", answers: ["If I had a car, I'd have driven you home yesterday."] }),
+        task("mixed-b2-transform-2", "B2", "sentence-transformation", "Rewrite using IF: He didn't take the job, so he isn't working in Berlin now.", "If he had taken the job, he would be working in Berlin now.", "Прошлое условие (had taken) и результат в настоящем (would be working now).", "Если в результате now, нужен would + infinitive; условие в прошлом — had + V3.", { keyword: "IF", answers: ["If he had taken the job, he would be working in Berlin now."] })
+      ]),
+      topic("articles-advanced", "Articles: Advanced", "grammar", [
+        task("articles-adv-b1-choice", "B1", "multiple-choice", "She plays ___ violin in a local orchestra.", "the", "С названиями музыкальных инструментов используется the: play the violin.", "Play + the + musical instrument; без the — только с видами спорта.", { options: ["the", "a", "an", "no article"] }),
+        task("articles-adv-b1-gap", "B1", "gap-filling", "We stayed at a hotel near the beach. ___ hotel was clean and cheap.", "the", "Повторное упоминание конкретного отеля требует определённого артикля the.", "Второе упоминание того же существительного — the, а не a.", { answers: ["The"] }),
+        task("articles-adv-b1plus-choice", "B1+", "multiple-choice", "___ information you gave me was extremely useful.", "The", "Information — неисчисляемое существительное; конкретизация you gave me требует the.", "Перед неисчисляемым с уточнением (you gave me) нужен the; an/a невозможны.", { options: ["The", "An", "A", "no article"] }),
+        task("articles-adv-b1plus-choice-2", "B1+", "multiple-choice", "It took us ___ hour to get to the airport.", "an", "Перед hour ставится an: слово начинается с гласного звука (h не произносится).", "Артикль зависит от звука, а не от буквы: an hour.", { options: ["an", "a", "the", "no article"] }),
+        task("articles-adv-b2-choice", "B2", "multiple-choice", "___ elderly often need more support in winter.", "The", "The + прилагательное обозначает группу людей: the elderly, the young, the rich.", "Для обозначения группы людей используется the + adjective без существительного.", { options: ["The", "An", "A", "no article"] }),
+        task("articles-adv-b2-error", "B2", "error-correction", "Correct the one mistake: I have been to the France twice, but I have never visited the Paris.", "I have been to France twice, but I have never visited Paris.", "С названиями большинства стран и городов артикль не используется: France, Paris.", "Не ставьте the перед France и Paris: названия городов и большинства стран идут без артикля.", { answers: ["I have been to France twice, but I have never visited Paris."] }),
+        task("articles-adv-b2-transform", "B2", "sentence-transformation", "Rewrite using THE MOST: I have never seen such a beautiful view.", "It is the most beautiful view I have ever seen.", "Превосходная степень требует the: the most beautiful view I have ever seen.", "С superlative всегда нужен the; конструкция с ever — I have ever seen.", { keyword: "THE MOST", answers: ["It is the most beautiful view I have ever seen.", "This is the most beautiful view I have ever seen."] }),
+        task("articles-adv-b2-choice-2", "B2", "multiple-choice", "___ knowledge is power.", "no article", "В пословице и в общем значении абстрактное неисчисляемое knowledge не требует артикля.", "Общие абстрактные понятия (knowledge, love, time) употребляются без артикля.", { options: ["no article", "The", "A", "An"] })
+      ]),
+      topic("collocations-work", "Collocations: Work and Career", "vocabulary", [
+        task("collocations-work-b1-choice", "B1", "multiple-choice", "My brother wants to ___ a career in medicine.", "pursue", "Pursue a career = строить карьеру, целенаправленно идти к ней.", "С career сочетается pursue (a career); make/do/take здесь не подходят.", { options: ["pursue", "do", "make", "take"] }),
+        task("collocations-work-b1-gap", "B1", "gap-filling", "The designers worked late to ___ the deadline.", "meet", "Meet a deadline — уложиться в срок; это устойчивое сочетание.", "Слово deadline сочетается с глаголом meet: meet a deadline.", { answers: ["meet"] }),
+        task("collocations-work-b1plus-choice", "B1+", "multiple-choice", "She decided to ___ her own business after leaving the bank.", "set up", "Set up a business = основать, открыть дело.", "Set off = отправиться, set out = начать путь, set aside = отложить; для бизнеса — set up.", { options: ["set up", "set off", "set out", "set aside"] }),
+        task("collocations-work-b1plus-gap", "B1+", "gap-filling", "Before the interview, read about the company to ___ a good impression.", "make", "Make an impression — произвести впечатление.", "Впечатление «производят»: make an impression, а не do.", { answers: ["make"] }),
+        task("collocations-work-b2-error", "B2", "error-correction", "Correct the collocation mistake: I did a suggestion that we should postpone the launch.", "I made a suggestion that we should postpone the launch.", "Suggestion сочетается с make: make a suggestion.", "Слово suggestion требует глагола make, а не do.", { answers: ["I made a suggestion that we should postpone the launch."] }),
+        task("collocations-work-b2-transform", "B2", "sentence-transformation", "Rewrite using MADE: He gave a presentation about the new product.", "He made a presentation about the new product.", "Presentation сочетается с make: make a presentation (= give a presentation).", "В устойчивом сочетании с presentation используйте made/give, но не did.", { keyword: "MADE", answers: ["He made a presentation about the new product."] })
+      ]),
+      topic("collocations-travel", "Collocations: Travel", "vocabulary", [
+        task("collocations-travel-b1-choice", "B1", "multiple-choice", "We had to ___ a connection in Frankfurt because our first flight was late.", "miss", "Miss a connection = не успеть на пересадку.", "Lose a connection не говорят: с рейсами и поездами используется miss.", { options: ["miss", "lose", "fail", "drop"] }),
+        task("collocations-travel-b1-gap", "B1", "gap-filling", "We decided to ___ light and take only one backpack each.", "travel", "Travel light — путешествовать с небольшим багажом.", "Устойчивое выражение: travel light, без артикля перед light.", { answers: ["travel"] }),
+        task("collocations-travel-b1plus-choice", "B1+", "multiple-choice", "The best way to ___ around the city is by bike.", "get", "Get around = передвигаться, объезжать город.", "Get around — фразовый глагол о передвижении; go/take/make вокруг не ставятся.", { options: ["get", "go", "take", "make"] }),
+        task("collocations-travel-b1plus-gap", "B1+", "gap-filling", "Before leaving, remember to ___ a hotel room in advance.", "book", "Book a room / hotel = забронировать номер.", "С room/hotel сочетаются book или reserve: book a room.", { answers: ["book", "reserve"] }),
+        task("collocations-travel-b2-error", "B2", "error-correction", "Correct the collocation mistake: We did a reservation at the hotel near the airport.", "We made a reservation at the hotel near the airport.", "Reservation сочетается с make: make a reservation.", "Бронирование «делают» через make a reservation, а не do.", { answers: ["We made a reservation at the hotel near the airport."] }),
+        task("collocations-travel-b2-transform", "B2", "sentence-transformation", "Rewrite using TOOK: We travelled from Rome to Florence by train.", "We took a train from Rome to Florence.", "Took a train = поехали на поезде; take + средство транспорта.", "С транспортом используется take a train / take the train, а не travel by train в этой конструкции.", { keyword: "TOOK", answers: ["We took the train from Rome to Florence."] })
+      ]),
+      topic("collocations-technology", "Collocations: Technology", "vocabulary", [
+        task("collocations-tech-b1-choice", "B1", "multiple-choice", "The app lets you ___ photos with your friends.", "share", "Share photos = делиться фотографиями.", "С файлами и фото используется share; make/do/give не подходят.", { options: ["share", "make", "do", "give"] }),
+        task("collocations-tech-b1-gap", "B1", "gap-filling", "I need to ___ my phone before the trip.", "charge", "Charge a phone = зарядить телефон.", "Батарею/телефон «заряжают»: charge the phone.", { answers: ["charge"] }),
+        task("collocations-tech-b1plus-choice", "B1+", "multiple-choice", "You have to ___ up for an account to use the service.", "sign", "Sign up for an account = зарегистрироваться, создать аккаунт.", "Фразовый глагол sign up for — регистрация; set/take/make up здесь не подходят.", { options: ["sign", "set", "take", "make"] }),
+        task("collocations-tech-b1plus-gap", "B1+", "gap-filling", "When the battery is very low, the phone ___ down by itself.", "shuts", "Shut down = выключиться (об устройстве).", "Устройство «выключается»: shut down, а не close down в этом значении.", { answers: ["shuts"] }),
+        task("collocations-tech-b2-error", "B2", "error-correction", "Correct the collocation mistake: I did a screenshot of the message and sent it to support.", "I took a screenshot of the message and sent it to support.", "Screenshot сочетается с take: take a screenshot.", "Скриншот «делают» через take a screenshot, а не do.", { answers: ["I took a screenshot of the message and sent it to support."] }),
+        task("collocations-tech-b2-transform", "B2", "sentence-transformation", "Rewrite using SAVED: I put the document on a USB drive in case the computer fails.", "I saved the document on a USB drive in case the computer fails.", "Save a document on a drive = сохранить файл на носителе.", "С файлами используется save: save the document on a USB drive.", { keyword: "SAVED", answers: ["I saved the document on a USB drive in case the computer fails."] })
+      ]),
+      topic("phrasal-verbs-work-study", "Phrasal Verbs: Work and Study", "vocabulary", [
+        task("phrasal-work-b1-choice", "B1", "multiple-choice", "We need to ___ the report before Friday.", "hand in", "Hand in = сдать работу преподавателю или руководителю.", "Hand out = раздать, take off = снять/взлететь, put off = отложить; сдать — hand in.", { options: ["hand in", "hand out", "take off", "put off"] }),
+        task("phrasal-work-b1-gap", "B1", "gap-filling", "The manager asked me to ___ into the cause of the accident.", "look", "Look into = выяснять, расследовать.", "Фразовый глагол look into something = изучить, расследовать.", { answers: ["look"] }),
+        task("phrasal-work-b1plus-choice", "B1+", "multiple-choice", "The meeting was ___ because the director had to fly abroad.", "called off", "Call off = отменить (мероприятие, встречу).", "Called on = пригласить/навестить, called for = потребовать, called up = позвонить; отмена — called off.", { options: ["called off", "called on", "called for", "called up"] }),
+        task("phrasal-work-b1plus-gap", "B1+", "gap-filling", "She didn't ___ up with the latest safety rules, and that caused the problem.", "keep", "Keep up with = следить за чем-то, не отставать.", "Сочетание keep up with: после up обязателен with.", { answers: ["keep"] }),
+        task("phrasal-work-b2-error", "B2", "error-correction", "Correct the one mistake: He was offered a promotion, but he turned it down off because of the long hours.", "He was offered a promotion, but he turned it down because of the long hours.", "Turn down = отказаться; off в этом фразовом глаголе лишнее.", "Turn down a job/offer — отказаться; никакого off после down не нужно.", { answers: ["He was offered a promotion, but he turned it down because of the long hours."] }),
+        task("phrasal-work-b2-transform", "B2", "sentence-transformation", "Rewrite using TOOK OVER: A larger company bought our business last year.", "A larger company took over our business last year.", "Take over = взять под контроль, купить компанию.", "Take over a company — принять управление/купить; после over дополнение без to.", { keyword: "TOOK OVER", answers: ["A larger company took over our business last year."] })
+      ]),
+      topic("phrasal-verbs-travel", "Phrasal Verbs: Travel", "vocabulary", [
+        task("phrasal-travel-b1-choice", "B1", "multiple-choice", "We should ___ early to avoid the traffic.", "set off", "Set off = отправиться в путь.", "Set up = установить, set aside = отложить, set back = задержать; в путь — set off.", { options: ["set off", "set up", "set aside", "set back"] }),
+        task("phrasal-travel-b1-gap", "B1", "gap-filling", "What time does the plane ___ off?", "take", "Take off = взлететь (о самолёте).", "Самолёт «взлетает»: take off.", { answers: ["take"] }),
+        task("phrasal-travel-b1plus-choice", "B1+", "multiple-choice", "Could you ___ me up at the airport at six?", "pick", "Pick someone up = забрать кого-то (на машине).", "Pick up — забрать пассажира; take/get/put up здесь не подходят.", { options: ["pick", "take", "get", "put"] }),
+        task("phrasal-travel-b1plus-gap", "B1+", "gap-filling", "We arrived at the hotel and ___ in at reception.", "checked", "Check in = зарегистрироваться в отеле / аэропорту.", "В отеле «отмечаются»: check in; after in следует at reception.", { answers: ["checked"] }),
+        task("phrasal-travel-b2-error", "B2", "error-correction", "Correct the one mistake: We checked in the hotel and went to our room.", "We checked in at the hotel and went to our room.", "После check in нужен предлог at (место) или into (в отель): check in at the hotel / check into the hotel.", "Check in требует предлога: at the hotel или into the hotel.", { answers: ["We checked into the hotel and went to our room."] }),
+        task("phrasal-travel-b2-transform", "B2", "sentence-transformation", "Rewrite using SEE OFF: My friends came to the station to say goodbye to me.", "My friends came to the station to see me off.", "See someone off = проводить кого-то в дорогу.", "Провожать — see off; местоимение me стоит между see и off.", { keyword: "SEE OFF", answers: ["My friends came to the station to see me off."] })
+      ]),
+      topic("phrasal-verbs-relationships", "Phrasal Verbs: Relationships", "vocabulary", [
+        task("phrasal-rel-b1-choice", "B1", "multiple-choice", "I don't ___ on well with my new neighbours.", "get", "Get on with somebody = ладить с кем-то.", "Ладить — get on with; take/put/look on with не употребляются.", { options: ["get", "take", "put", "look"] }),
+        task("phrasal-rel-b1-gap", "B1", "gap-filling", "Don't worry — you two will ___ up soon.", "make", "Make up = помириться после ссоры.", "Помириться — make up; после up объект не нужен.", { answers: ["make"] }),
+        task("phrasal-rel-b1plus-choice", "B1+", "multiple-choice", "She won't ___ up with her boss's rude behaviour any longer.", "put", "Put up with = терпеть, мириться с чем-то неприятным.", "Терпеть — put up with; get/take/keep up with имеют другое значение.", { options: ["put", "get", "take", "keep"] }),
+        task("phrasal-rel-b1plus-gap", "B1+", "gap-filling", "I fell ___ with my best friend over a small thing.", "out", "Fall out with somebody = поссориться.", "Поссориться — fall out with; out не опускается.", { answers: ["out"] }),
+        task("phrasal-rel-b2-error", "B2", "error-correction", "Correct the one mistake: I can't put up his constant complaining any more.", "I can't put up with his constant complaining any more.", "Put up с кем-то/чем-то требует with: put up with his complaining.", "В значении «терпеть» требуется put up with, предлог with обязателен.", { answers: ["I cannot put up with his constant complaining any more."] }),
+        task("phrasal-rel-b2-transform", "B2", "sentence-transformation", "Rewrite using LOOKS UP TO: She admires her older sister very much.", "She looks up to her older sister.", "Look up to somebody = восхищаться, брать пример.", "Look up to — восхищаться; to нельзя опустить.", { keyword: "LOOKS UP TO", answers: ["She looks up to her older sister."] })
+      ]),
+      topic("word-formation-nouns-adjectives", "Word Formation: Nouns and Adjectives", "vocabulary", [
+        task("wf-nouns-b1", "B1", "word-formation", "His ___ (DECIDE) surprised everyone.", "decision", "После притяжательного His нужно существительное: decide → decision.", "Decide — глагол; в позиции после his требуется существительное decision.", { baseWord: "DECIDE", answers: ["decision"] }),
+        task("wf-adj-b1", "B1", "word-formation", "The instructions were clear and ___ (HELP), so we finished quickly.", "helpful", "После were и союза and нужно прилагательное: help → helpful.", "Help — глагол/существительное; здесь нужно прилагательное helpful.", { baseWord: "HELP", answers: ["helpful"] }),
+        task("wf-nouns-b1plus", "B1+", "word-formation", "The company offers good ___ (EMPLOY) opportunities for young people.", "employment", "Employment opportunities = возможности трудоустройства; employ → employment.", "Employ — глагол; в сочетании с opportunities нужно существительное employment.", { baseWord: "EMPLOY", answers: ["employment"] }),
+        task("wf-adj-b1plus", "B1+", "word-formation", "It was very ___ (CARE) of you to leave the door unlocked.", "careless", "Careless = неосторожный; по смыслу нужно отрицательное прилагательное с -less.", "Care + less = careless (неосторожный); carefull — неверное написание.", { baseWord: "CARE", answers: ["careless"] }),
+        task("wf-nouns-b2", "B2", "word-formation", "The ___ (LONG) of the film was over three hours.", "length", "После the и перед of нужно существительное: long → length.", "Long — прилагательное; существительное образуется с чередованием: length.", { baseWord: "LONG", answers: ["length"] }),
+        task("wf-adj-b2", "B2", "word-formation", "The results of the survey are not ___ (RELY), so we shouldn't use them.", "reliable", "После are not нужно прилагательное: rely → reliable.", "Rely — глагол; с суффиксом -able получается прилагательное reliable.", { baseWord: "RELY", answers: ["reliable"] }),
+        task("wf-nouns-b2-error", "B2", "error-correction", "Correct the word-form mistake: The teacher was impressed by his knowledgement of the subject.", "The teacher was impressed by his knowledge of the subject.", "Knowledgement не существует: существительное от know — knowledge.", "Запомните форму: knowledge, без суффикса -ment.", { answers: ["The teacher was impressed by his knowledge of the subject."] })
+      ]),
+      topic("word-formation-verbs-prefixes", "Word Formation: Verbs and Prefixes", "vocabulary", [
+        task("wf-verbs-b1", "B1", "word-formation", "You need to ___ (SHORT) the article before publishing it.", "shorten", "Short → shorten = сделать короче; после to нужен глагол.", "Short — прилагательное; глагол «укоротить» — shorten.", { baseWord: "SHORT", answers: ["shorten"] }),
+        task("wf-verbs-b1plus", "B1+", "word-formation", "The company decided to ___ (MODERN) its old website.", "modernise", "Modern → modernise / modernize = модернизировать.", "Modern — прилагательное; глагол — modernise (BrE) / modernize (AmE).", { baseWord: "MODERN", answers: ["modernise", "modernize"] }),
+        task("wf-prefix-b1plus", "B1+", "word-formation", "It is ___ (POSSIBLE) to finish the project without more staff.", "impossible", "По смыслу «невозможно»: possible → impossible (im-).", "Possible → impossible: отрицательная приставка im-, а не un-.", { baseWord: "POSSIBLE", answers: ["impossible"] }),
+        task("wf-prefix-b2", "B2", "word-formation", "Could you ___ (WRITE) this sentence in a simpler way?", "rewrite", "Re- = снова/заново: rewrite = переписать.", "Write → rewrite (переписать) с приставкой re-.", { baseWord: "WRITE", answers: ["rewrite"] }),
+        task("wf-verbs-b2", "B2", "word-formation", "The government plans to ___ (LARGE) the city's main hospital.", "enlarge", "En- + large = enlarge = расширить, увеличить.", "Large → enlarge: приставка en- образует глагол «увеличить».", { baseWord: "LARGE", answers: ["enlarge"] }),
+        task("wf-verbs-b2-error", "B2", "error-correction", "Correct the word-form mistake: The manager refused to discuss the problem and was very unpolite.", "The manager refused to discuss the problem and was very impolite.", "Polite → impolite: отрицательная приставка im-, а не un-.", "Слово polite образует отрицание с помощью приставки im-: impolite.", { answers: ["The manager refused to discuss the problem and was very impolite."] })
+      ])
+    ]
+  }); 
 })();
 </file>
 
@@ -5640,7 +6949,9 @@ if (typeof module !== "undefined" && module.exports) { module.exports = API; }
     return score;
   }
 
-    function getQuestionPool(state, activeView) {
+  // Подбор заданий для «Тренировки дня»: сначала открытые ошибки (до errorsFirst),
+  // затем адаптивный пул с разнообразием тем. open-response и аудио в блок не попадают.
+   function getQuestionPool(state, activeView) {
     const all = getQuestions();
     const selection = state.selection;
     const topic = selection.topic;
@@ -5679,6 +6990,48 @@ if (typeof module !== "undefined" && module.exports) { module.exports = API; }
       .map(item => item.question);
   }
 
+  // Подбор заданий для «Тренировки дня»: сначала открытые ошибки (до errorsFirst),
+  // затем адаптивный пул с разнообразием тем. open-response и аудио в блок не попадают.
+  function pickAdaptiveQuestions(stateValue, options = {}) {
+    const count = Math.max(0, Math.min(20, Math.floor(Number(options.count) || 0)));
+    const exclude = new Set(options.exclude ? [...options.exclude] : []);
+    const isSlangEnabled = typeof options.isSlangEnabled === "function" ? options.isSlangEnabled : () => false;
+    const base = {
+      ...normalizeState(stateValue),
+      selection: { category: "all", topic: "all", type: "all", level: "auto" }
+    };
+    const view = mode => ({
+      category: "all",
+      mode,
+      deferred: new Set(),
+      isSlangEnabled,
+      diagnostic: options.diagnostic || null
+    });
+    const usable = question => question.type !== "open-response" && !question.audio && !exclude.has(question.id);
+    const chosen = [];
+    const take = question => {
+      if (chosen.length < count && usable(question) && !chosen.some(item => item.id === question.id)) {
+        chosen.push(question);
+      }
+    };
+
+    const errorLimit = Math.min(count, Math.max(0, Math.floor(Number(options.errorsFirst ?? 2)) || 0));
+    getQuestionPool(base, view("errors")).forEach(question => {
+      if (chosen.length < errorLimit) take(question);
+    });
+
+    const pool = getQuestionPool(base, view("practice"));
+    const topics = new Set(chosen.map(question => question.topic));
+    pool.forEach(question => {
+      if (topics.has(question.topic)) return;
+      const before = chosen.length;
+      take(question);
+      if (chosen.length > before) topics.add(question.topic);
+    });
+    pool.forEach(take);
+    return chosen;
+  }
+
   function resetCurrent() {
     active.question = null;
     active.feedback = null;
@@ -5705,8 +7058,8 @@ if (typeof module !== "undefined" && module.exports) { module.exports = API; }
     render();
   }
 
-    function recordAttempt(question, response, correct, gradeNote = "") {
-    const record = {
+      function buildAttemptRecord(question, response, correct, gradeNote = "", mode = "practice") {
+    return {
       id: attemptId(),
       questionId: question.id,
       packId: question.packId,
@@ -5721,7 +7074,7 @@ if (typeof module !== "undefined" && module.exports) { module.exports = API; }
       correctAnswer: question.displayAnswer || question.answer,
       explanation: question.explanation,
       mistakeReason: question.mistakeReason,
-      correct,
+      correct: Boolean(correct),
       gradeNote: correct ? String(gradeNote || "") : "",
       slang: question.slang ? {
         casual: question.slang.casual,
@@ -5730,8 +7083,22 @@ if (typeof module !== "undefined" && module.exports) { module.exports = API; }
         slangId: question.slang.slangId || ""
       } : null,
       timestamp: new Date().toISOString(),
-      mode: active.mode
+      mode
     };
+  }
+
+  // Чистая функция: не мутирует вход, возвращает новое нормализованное состояние.
+  function appendAttempt(stateValue, record) {
+    const state = normalizeState(stateValue);
+    return normalizeState({
+      ...state,
+      updatedAt: Date.now(),
+      attempts: [...state.attempts, record]
+    });
+  }
+
+  function recordAttempt(question, response, correct, gradeNote = "") {
+    const record = buildAttemptRecord(question, response, correct, gradeNote, active.mode);
     active.state.attempts.push(record);
     active.state.updatedAt = Date.now();
     if (active.mode === "errors") active.deferred.add(question.id);
@@ -6172,392 +7539,23 @@ const button = event.target.closest("[data-pe-action]");
     getQuestions,
     getTopics,
     splitSegments,
-    getSubskillStats,
+    getSubskillStats,    
+    buildAttemptRecord,
+    appendAttempt,
+    pickAdaptiveQuestions,
     SUBSKILLS
-  };
-})();
-</file>
-
-<file path="supabase-store.js">
-(function () {
-  "use strict";
-
-  const store = {
-    client: null,
-    session: null,
-    user: null,
-    tables: ["flashcards", "notes", "errors"],
-    eventTables: ["practice_attempts", "srs_events", "lab_entries"],
-
-    init() {
-      if (this.client) return true;
-
-      if (!window.supabase?.createClient) {
-        throw new Error("Supabase JS library is not loaded.");
-      }
-      if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
-        throw new Error("Supabase configuration is missing.");
-      }
-
-      this.client = window.supabase.createClient(
-        window.SUPABASE_URL,
-        window.SUPABASE_ANON_KEY,
-        {
-          auth: {
-            persistSession: true,
-            autoRefreshToken: true,
-            detectSessionInUrl: true
-          }
-        }
-      );
-
-      // Cache the session in memory. Every operation below reads this cache
-      // instead of calling auth.getUser() (which is a network request).
-      this.client.auth.onAuthStateChange((_event, session) => {
-        this.session = session || null;
-        this.user = session?.user || null;
-      });
-
-      return true;
-    },
-
-    getClient() {
-      if (!this.client) {
-        throw new Error("Supabase client is not initialized.");
-      }
-      return this.client;
-    },
-
-    isSessionFresh(session) {
-      if (!session) return false;
-      const expiresAt = Number(session.expires_at);
-      if (!Number.isFinite(expiresAt) || expiresAt <= 0) return true;
-      return expiresAt * 1000 > Date.now() + 5000;
-    },
-
-    async getSession() {
-      if (this.session && this.isSessionFresh(this.session)) {
-        return this.session;
-      }
-
-      const { data, error } = await this.getClient().auth.getSession();
-      if (error) throw error;
-
-      this.session = data.session || null;
-      this.user = this.session?.user || null;
-      return this.session;
-    },
-
-    // Kept for backwards compatibility. No network: returns the cached user.
-    async getUser() {
-      const session = await this.getSession();
-      return session?.user || null;
-    },
-
-    async requireUserId() {
-      if (this.user?.id) return this.user.id;
-      const session = await this.getSession();
-      const id = session?.user?.id;
-      if (!id) throw new Error("You must be signed in.");
-      return id;
-    },
-
-    async signUp(email, password) {
-      const { data, error } = await this.getClient().auth.signUp({ email, password });
-      if (error) throw error;
-      if (data?.session) {
-        this.session = data.session;
-        this.user = data.session.user || null;
-      }
-      return data;
-    },
-
-    async signIn(email, password) {
-      const { data, error } = await this.getClient().auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      if (data?.session) {
-        this.session = data.session;
-        this.user = data.session.user || null;
-      }
-      return data;
-    },
-
-    async signOut() {
-      const { error } = await this.getClient().auth.signOut();
-      if (error) throw error;
-      this.session = null;
-      this.user = null;
-    },
-
-    onAuthStateChange(callback) {
-      const { data } = this.getClient().auth.onAuthStateChange(callback);
-      return data.subscription;
-    },
-
-    eventTimestamp(record) {
-      const raw = record && (record.ts != null ? record.ts : record.timestamp);
-      let ms = NaN;
-
-      if (typeof raw === "number") ms = raw;
-      else if (typeof raw === "string") ms = Date.parse(raw);
-
-      if (!Number.isFinite(ms) && record && typeof record.day === "string") {
-        ms = Date.parse(record.day + "T12:00:00.000Z");
-      }
-
-      return new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString();
-    },
-
-        async getRecords(table, options = {}) {
-      this.checkTable(table);
-
-      const isEvent = this.eventTables.includes(table);
-      const pageSize = 500;
-      const records = [];
-      const seenIds = new Set();
-      let expectedCount = null;
-      let offset = 0;
-
-      while (true) {
-        let query = this.getClient()
-          .from(table)
-          .select("id, legacy_id, data, created_at, updated_at, deleted_at", { count: isEvent ? null : "exact" });
-
-        if (options && options.since) {
-          // updated_at, not created_at: a tombstone changes an existing row.
-          query = query
-            .gte("updated_at", options.since)
-            .order("updated_at", { ascending: true })
-            .order("id", { ascending: true });
-        } else {
-          query = query
-            .order("created_at", { ascending: true })
-            .order("id", { ascending: true });
-        }
-
-        const { data, error, count } = await query.range(offset, offset + pageSize - 1);
-
-        if (error) throw error;
-        if (!Array.isArray(data)) {
-          throw new Error("Supabase returned an incomplete record list for " + table + ".");
-        }
-
-        if (!isEvent) {
-          if (!Number.isInteger(count) || count < 0 || (expectedCount !== null && count !== expectedCount)) {
-            throw new Error("Supabase record count changed or is unavailable for " + table + ".");
-          }
-          expectedCount = count;
-          if (offset >= expectedCount) break;
-          if (data.length === 0 || data.length > expectedCount - offset) {
-            throw new Error("Supabase returned an incomplete record page for " + table + ".");
-          }
-        } else if (data.length === 0) {
-          break;
-        }
-
-        for (const row of data) {
-          if (!row || row.id == null || seenIds.has(String(row.id))) {
-            throw new Error("Supabase returned an invalid or duplicate record page for " + table + ".");
-          }
-          seenIds.add(String(row.id));
-          records.push(row);
-        }
-
-        offset += data.length;
-
-        if (!isEvent) {
-          if (records.length === expectedCount) break;
-        } else if (data.length < pageSize) {
-          break;
-        }
-      }
-
-      return records;
-    },
-
-
-    async saveRecords(table, records) {
-      this.checkTable(table);
-
-      if (!Array.isArray(records) || records.length === 0) return [];
-
-      const userId = await this.requireUserId();
-      const isEvent = this.eventTables.includes(table);
-      const CHUNK = 200;
-      const saved = [];
-
-      for (let i = 0; i < records.length; i += CHUNK) {
-        const rows = records.slice(i, i + CHUNK).map(record => {
-          if (!record || record.id == null || String(record.id) === "") {
-            throw new Error("Every record must have an ID.");
-          }
-
-          const row = {
-            user_id: userId,
-            legacy_id: String(record.id),
-            data: record
-          };
-
-          if (isEvent) row.event_ts = this.eventTimestamp(record);
-          return row;
-        });
-
-        const upsertOptions = { onConflict: "user_id,legacy_id" };
-        // Events are immutable: a second push of the same legacy_id is a no-op.
-        if (isEvent) upsertOptions.ignoreDuplicates = true;
-
-        const { data, error } = await this.getClient()
-          .from(table)
-          .upsert(rows, upsertOptions)
-          .select();
-
-        if (error) throw error;
-        if (Array.isArray(data)) saved.push(...data);
-      }
-
-      return saved;
-    },
-
-    // Kept as an alias for call sites that want to be explicit about events.
-    async saveEvents(table, events) {
-      if (!this.eventTables.includes(table)) {
-        throw new Error("Not an event table: " + table);
-      }
-      return this.saveRecords(table, events);
-    },
-
-    async saveRecord(table, legacyId, record) {
-      this.checkTable(table);
-
-      if (!legacyId) {
-        throw new Error("Record legacy ID is required.");
-      }
-
-      const userId = await this.requireUserId();
-      const isEvent = this.eventTables.includes(table);
-      const row = {
-        user_id: userId,
-        legacy_id: String(legacyId),
-        data: record
-      };
-
-      if (isEvent) row.event_ts = this.eventTimestamp(record);
-
-      const { data, error } = await this.getClient()
-        .from(table)
-        .upsert(row, { onConflict: "user_id,legacy_id" })
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data;
-    },
-
-    // Soft delete: writes a tombstone row instead of removing rows that other
-    // devices may still have and might overwrite. Accepts [{ id, deletedAt }].
-    async markDeleted(table, tombstones) {
-      this.checkTable(table);
-
-      const list = (Array.isArray(tombstones) ? tombstones : [])
-        .map(item => typeof item === "string"
-          ? { id: item, deletedAt: Date.now() }
-          : item)
-        .filter(item => item && item.id != null && String(item.id) !== "");
-
-      if (!list.length) return [];
-
-      const userId = await this.requireUserId();
-      const isEvent = this.eventTables.includes(table);
-
-      const rows = list.map(item => {
-        const deletedAt = new Date(Number(item.deletedAt) || Date.now()).toISOString();
-        const data = item.data && typeof item.data === "object" && item.data.id != null
-          ? item.data
-          : { id: String(item.id), deleted: true };
-
-        const row = {
-          user_id: userId,
-          legacy_id: String(item.id),
-          data,
-          deleted_at: deletedAt
-        };
-
-        if (isEvent) row.event_ts = this.eventTimestamp(data);
-        return row;
-      });
-
-      const { data, error } = await this.getClient()
-        .from(table)
-        .upsert(rows, { onConflict: "user_id,legacy_id" })
-        .select();
-
-      if (error) throw error;
-      return data || [];
-    },
-
-    // Backwards-compatible hard delete for single records. Does not delete
-    // "missing" collections anymore — use markDeleted() for that.
-    async deleteRecord(table, legacyId) {
-      this.checkTable(table);
-
-      const userId = await this.requireUserId();
-      const { error } = await this.getClient()
-        .from(table)
-        .delete()
-        .eq("user_id", userId)
-        .eq("legacy_id", String(legacyId));
-
-      if (error) throw error;
-    },
-
-    async getSettings() {
-      const userId = await this.requireUserId();
-
-      const { data, error } = await this.getClient()
-        .from("user_settings")
-        .select("data")
-        .eq("user_id", userId)
-        .maybeSingle();
-
-      if (error) throw error;
-      return data?.data ?? null;
-    },
-
-    async saveSettings(settings) {
-      const userId = await this.requireUserId();
-
-      const { data, error } = await this.getClient()
-        .from("user_settings")
-        .upsert(
-          {
-            user_id: userId,
-            data: settings
-          },
-          {
-            onConflict: "user_id"
-          }
-        )
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data;
-    },
-
-    checkTable(table) {
-      if (!this.tables.includes(table) && !this.eventTables.includes(table)) {
-        throw new Error("Unknown table: " + table);
-      }
-    }
-  };
-
-  window.supabaseStore = store;
+   };
 })();
 </file>
 
 <file path="index.html">
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
+  <link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#8fa58b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>English B2 — личный тренер</title>
 <style>
@@ -6679,6 +7677,12 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 #bottom-nav button .nav-icon{width:auto;font-size:17px}
 #bottom-nav button.on{background:var(--acc);color:var(--ai,#1f261d);font-weight:650}
 }
+.dt-card .dt-text{font-size:20px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dt-prompt{font-size:17px;line-height:1.55;overflow-wrap:anywhere}
+.dt-feedback{padding:12px;border:1px solid var(--line);border-radius:16px;margin:8px 0}
+.dt-feedback.ok{background:color-mix(in srgb,#4f8d62 12%,var(--card))}
+.dt-feedback.bad{background:color-mix(in srgb,#b65b50 10%,var(--card))}
+.dt-step textarea,.dt-step input{margin-top:8px}
 </style></head><body>
 <div id="auth-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:#f5f1e9; align-items:center; justify-content:center; padding:20px;">
   <div class="c" style="width:100%; max-width:380px; padding:28px;">
@@ -6725,13 +7729,14 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <div class="row"><button data-f="0.9">A−</button><button data-f="1">A</button><button data-f="1.15">A+</button><button id="dn">Плотность</button></div>
 <div class="m" id="sync"></div></div>
 <div id="theme-parking" hidden></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.js"></script>
 <script src="course-content.js"></script>
 <script src="srs-engine.js"></script>
 <script src="supabase-config.js"></script>
 <script src="supabase-store.js"></script>
 <script src="practice-content.js"></script>
 <script src="practice-engine.js"></script>
+<script src="daily-training.js"></script>
 <script src="diagnostic.js"></script>
 <script src="slang-content.js"></script>
 <script src="ai-adapter.js"></script>
@@ -6862,7 +7867,9 @@ function migrateAppSrsState() {
   S.srs = normalizeSrsState(S.srs);
   S.practice = PracticeEngine.normalizeState(S.practice);
   S.diagnostic = DiagnosticEngine.normalizeProfile(S.diagnostic);
-  S.library = LibraryEngine.normalizeLibrary(S.library);
+  S.daily = DailyTraining.normalizeDaily(S.daily);
+  S.library = LibraryEngine.normalizeLibrary(S.library);   
+  S.daily = DailyTraining.normalizeDaily(S.daily);
   S.userPacks = MaterialGenerator.normalizeUserPacks(S.userPacks);
   MaterialGenerator.registerUserPacks(S.userPacks);
   S.labs = window.LabsEngine ? LabsEngine.normalizeLabs(S.labs) : (S.labs || {});
@@ -6894,7 +7901,8 @@ function syncSettingsPayload() {
     slang: S.slang,
     pendingDeletes: S.pendingDeletes,
     diagnostic: S.diagnostic,
-    library: S.library,
+    library: S.library,  
+    daily: S.daily,
     userPacks: S.userPacks,
     srs: {
       dailyNewLimit: srs.dailyNewLimit,
@@ -7199,6 +8207,7 @@ function vDashboard(){
   const lastView=(SECTION_INFO[last.tab].views||[]).find(([key])=>key===last.subview);
   const lastLabel=lastSection?lastSection[1]+(lastView?" · "+lastView[1]:""):"Grammar";
   $("#v").innerHTML=`<section class="c hero"><div class="pill">YOUR B2 LEARNING SPACE</div><h2>${greeting}${name?", "+esc(name):""}!</h2><p class="m">Небольшие регулярные занятия помогут увереннее пользоваться английским. Вот твой план на сегодня.</p><div class="row">${sectionButton(last.tab,last.subview,"Продолжить: "+esc(lastLabel),"p")} ${sectionButton("practice","mixed","Начать Mixed Practice")} <button type="button" id="pre-lesson">Перед уроком (15 мин)</button></div></section>
+  <div id="daily-root"></div>
   <div class="dashboard-grid">
     <section class="c"><h2>План на сегодня</h2><div class="dashboard-list">
       <div class="dashboard-item"><span><b>Повторить карточки</b><br><span class="m">${counts.due} просрочено · ${counts.newCards} новых в дневном лимите</span></span>${sectionButton("vocabulary","srs","Открыть")}</div>
@@ -7213,6 +8222,7 @@ function vDashboard(){
     <section class="c"><h2>Рекомендации</h2>${top.length?top.map(error=>`<div class="dashboard-item"><span><b>${esc(error.w)}</b><br><span class="m">Повторялось ${Number(error.n)||1} раз · ${esc(error.r)}</span></span></div>`).join(""):emptyState("Ошибок пока нет","Ошибки из практики и Inbox появятся здесь. Начни с короткого упражнения.",[["practice","grammar","Начать практику","p"]])}<div class="row">${top.length?sectionButton("practice","inbox","Старые ошибки"):""}${practiceMistakes?sectionButton("practice","error-review","Повторить ошибки ("+practiceMistakes+")"):sectionButton("practice","grammar","Начать практику")}</div></section>
     <section class="c"><h2>Быстрый старт</h2><div class="dashboard-actions">${sectionButton("practice","reading","Reading")}${sectionButton("practice","writing","Writing")}${sectionButton("practice","listening","Listening")}${sectionButton("coach","","AI Coach")}</div></section>
   </div>`;
+   DailyTraining.mount($("#daily-root"), { getState: () => S, save });
 }
 function vNotes(){$("#v").innerHTML=`<div class="c"><h2>Заметка / текст</h2><textarea id="nt" rows="6" placeholder="Вставь правило или пиши стилусом (Samsung переведёт рукопись в текст). Выдели кусок и нажми кнопку."></textarea>
 <div class="row"><button class="p" id="ai">Спросить ИИ</button><button class="s" id="tc">В карточки</button><button id="sn">Сохранить заметку</button></div><div id="ao" class="out" hidden></div></div>
@@ -7771,6 +8781,12 @@ document.addEventListener("keydown",event=>{
   }
 });
 
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(error => console.error("SW registration failed:", error));
+  });
+}
+
 requestPersistentStorage();
 // SUPABASE AUTH UI
 (function () {
@@ -7858,6 +8874,7 @@ requestPersistentStorage();
       } else {
         const localCards = S.cards, localNotes = S.notes, localErrors = S.errors;
         const localSrs = S.srs, localPending = S.pendingDeletes, localPractice = S.practice, localDiagnostic = S.diagnostic;
+        const localDaily = S.daily;
         const localLibrary = S.library, localUserPacks = S.userPacks, localLabs = S.labs;
 
         S.pendingDeletes = mergePendingDeletes(localPending, settings && settings.pendingDeletes);
@@ -7936,6 +8953,8 @@ requestPersistentStorage();
 
       if (user) {
         await bootApp();
+      } else if (navigator.onLine === false && hasLocalData()) {
+        enterOfflineMode(new TypeError("offline"));
       } else {
         offlineMode = false;
         $("#connection-status").hidden = true;
@@ -7949,8 +8968,13 @@ requestPersistentStorage();
     }
   }
 
+    function hasLocalData() {
+    try { return !!localStorage.getItem("eng"); } catch (error) { return false; }
+  }
+
   function enterOfflineMode(error) {
-    if (!isNetworkFailure(error)) return false;
+    const offlineLoad = !window.supabase && hasLocalData();
+    if (!offlineLoad && !isNetworkFailure(error)) return false;
     offlineMode = true;
     cloudSyncReady = false;
     cloudSnapshotReady = false;
