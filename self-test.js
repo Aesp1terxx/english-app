@@ -31,6 +31,34 @@
     const PE = window.PracticeEngine;
     const hidden = () => { const node = document.createElement("div"); node.hidden = true; document.body.appendChild(node); return node; };
 
+    // ---------- Этап 2 ----------
+    check("Этап 2", "COURSE_CONTENT: все наборы на месте", () => {
+      const c = window.COURSE_CONTENT;
+      need(c, "course-content.js не подключён");
+      ["SW","LINK","TOP","UPG","PE","LES","SEEDV","PIT","SEEDN","SEEDC"].forEach(key => need(c[key] && Object.keys(c[key]).length, "Пустой набор " + key));
+      need(new Set(c.LES.map(lesson => lesson[0])).size === c.LES.length, "Повторяющийся код урока в LES");
+      return c.LES.length + " уроков";
+    });
+    check("Этап 2", "SrsEngine: контракт", () => {
+      const e = window.SrsEngine;
+      need(e, "srs-engine.js не подключён");
+      ["gradeCard","ensureReviewSession","reviewStats","migrateCardSrs","normalizeSrsState","mergeSrsState","vReview","vCards"].forEach(key => need(typeof e[key] === "function", "Нет функции " + key));
+      const event = { id: "t1", cardId: "x", rating: "good", day: "2026-01-01", ts: 1 };
+      const once = e.mergeSrsState({ reviewEvents: [event] }, { reviewEvents: [clone(event)] });
+      need(once.reviewEvents.length === 1, "mergeSrsState дублирует события");
+    });
+    check("Этап 2", "AIAdapter: конфигурация и формат запроса", () => {
+      const ai = window.AIAdapter;
+      const config = { baseUrl: "https://example.test/v1/", apiKey: "k", model: "m" };
+      const request = ai.buildRequest(config, "hi");
+      need(request.url === "https://example.test/v1/chat/completions", "Неверный URL");
+      need(JSON.parse(request.options.body).messages[0].content === "hi", "Неверное тело запроса");
+      need(ai.parseResponse({ choices: [{ message: { content: " ok " } }] }) === "ok", "Неверный разбор ответа");
+      let rejected = false;
+      try { ai.validate({ ...config, baseUrl: "http://example.test" }); } catch (error) { rejected = true; }
+      need(rejected, "Принят незащищённый http-адрес");
+    });
+
     // ---------- Контент Practice ----------
     check("Контент", "PRACTICE_PACKS: пакеты и темы", () => {
       const packs = window.PRACTICE_PACKS;

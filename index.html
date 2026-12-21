@@ -168,6 +168,8 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 <div class="m" id="sync"></div></div>
 <div id="theme-parking" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="course-content.js"></script>
+<script src="srs-engine.js"></script>
 <script src="supabase-config.js"></script>
 <script src="supabase-store.js"></script>
 <script src="practice-content.js"></script>
@@ -186,6 +188,9 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 
 
 <script>
+const { SW, LINK, TOP, UPG, PE, LES, SEEDV, PIT, SEEDN, SEEDC } = window.COURSE_CONTENT;
+const { SRS_DAY_MS, SRS_RATINGS, SRS_DEFAULTS, dayKey, uniqueIds, normalizeSrsInterval, calculateSrsInterval, normalizeSrsState, mergeSrsState, migrateCardSrs, cardsUi, reviewUi, cardTextKey, newCardId, hasCard, addCard, dueCards, dailyNewCards, reviewCounts, reviewStats, createReviewSession, ensureReviewSession, reviewSessionEntries, gradeCard, reviewCardMarkup, vReview, handleDailyReviewAction, cardIsDue, cardStatus, filteredCardEntries, refreshCardsDeck, renderCardsContent, handleCardsAction, vCards } = window.SrsEngine;
+
 const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice","Practice","✎"],["vocabulary","Vocabulary","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Settings","⚙"]];
 const SECTION_INFO={
   dashboard:{description:"Твой персональный учебный центр"},
@@ -200,9 +205,6 @@ const SECTION_INFO={
 };
 const DEFAULT_VIEWS={learn:"course",practice:"grammar",vocabulary:"flashcards",progress:"overview"};
 const LEGACY_ROUTES=Object.assign(Object.create(null),{today:["dashboard",null],review:["vocabulary","srs"],cards:["vocabulary","flashcards"],notes:["learn","notes"],speak:["practice","speaking"],file:["learn","course"],inbox:["practice","inbox"]});
-const SW=[["because",["since","as","given that","due to (+noun)"],"Since it was late, we left."],["I think",["In my opinion","As far as I’m concerned","I’d say","It seems to me that"],"In my opinion, it’s too risky."],["but",["however","although","even though","whereas","yet"],"Although it was cheap, I didn’t buy it."],["very",["extremely","incredibly","really (+adj)","pretty"],"The film was incredibly boring."],["good",["great","excellent","impressive","worthwhile","decent"],"It was a really worthwhile trip."],["bad",["awful","terrible","disappointing","poor"],"The service was disappointing."],["a lot of",["plenty of","loads of","a great deal of","numerous (+plural)"],"There’s plenty of time."],["and then",["after that","afterwards","eventually","the next thing I knew"],"Eventually, we found a taxi."],["I don’t know",["I’m not sure","I have no idea","It’s hard to say","I haven’t made up my mind"],"It’s hard to say, to be honest."],["interesting",["fascinating","thought-provoking","engaging","intriguing"],"It was a fascinating story."]];
-const LINK=["On the one hand… on the other hand","As a result","For instance","To be honest","What I mean is","That said","In addition","Mind you","As far as I can tell","The main reason is that","Having said that","Come to think of it"];
-const TOP=["A time you changed your mind","Your ideal weekend","Technology: help or harm?","A difficult decision","Living in a city vs. a village","A skill you’d like to learn","A memorable trip","Social media and teenagers"];
 const SCHEMA_VERSION = 3;
 let S={schemaVersion:1,cards:[],errors:[],notes:[],practice:{},theme:"bento",tab:"dashboard"},ref=null,tmr,ses=null,activeUser=null;
 const $=s=>document.querySelector(s),themePanel=document.getElementById("theme"),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uid=()=>Math.random().toString(36).slice(2,9),today=()=>Math.floor(Date.now()/864e5);
@@ -231,6 +233,7 @@ normalizeTab();
 let cloudSyncTimer = null;
 let storageError = false;
 let cloudDirty = false;
+let saveRevision = 0;
 let cloudSyncReady = false;
 let cloudSnapshotReady = false;
 let cloudSyncRunning = false;
@@ -260,13 +263,7 @@ window.addEventListener("offline",()=>{
   showOfflineNotice();
 });
 
-const SRS_DAY_MS = 86400000;
-const SRS_RATINGS = ["again", "hard", "good", "easy"];
-const SRS_DEFAULTS = { dailyNewLimit: 10, reviewEvents: [], session: null, updatedAt: 0 };
 
-function dayKey(day = today()) {
-  return new Date(day * SRS_DAY_MS).toISOString().slice(0, 10);
-}
 
 function emptyPendingDeletes() {
   return { flashcards: [], notes: [], errors: [] };
@@ -282,29 +279,8 @@ function normalizePendingDeletes(value) {
   return pending;
 }
 
-function uniqueIds(values, excluded = []) {
-  const seen = new Set(excluded);
-  return values.reduce((ids, value) => {
-    if (value == null) return ids;
-    const id = String(value);
-    if (!id || seen.has(id)) return ids;
-    seen.add(id);
-    ids.push(id);
-    return ids;
-  }, []);
-}
 
-function normalizeSrsInterval(value) {
-  const interval=Number(value);
-  if(!Number.isFinite(interval)||interval<0)return 0;
-  return Math.min(Number.MAX_SAFE_INTEGER-today(),Math.floor(interval));
-}
 
-function calculateSrsInterval(value) {
-  const maximum=Number.MAX_SAFE_INTEGER-today();
-  if(!Number.isFinite(value))return value>0?maximum:0;
-  return Math.min(maximum,Math.max(0,Math.ceil(value)));
-}
 
 function mergePendingDeletes(local, remote) {
   const merged = emptyPendingDeletes();
@@ -317,68 +293,8 @@ function mergePendingDeletes(local, remote) {
   return merged;
 }
 
-function normalizeSrsState(value) {
-  const state = value && typeof value === "object" ? value : {};
-  const limit = Number(state.dailyNewLimit);
-  const events = new Map();
-  if (Array.isArray(state.reviewEvents)) {
-    state.reviewEvents.forEach(event => {
-      if (window.SyncStage1) {
-        const normalized = SyncStage1.normalizeSrsEvent(event);
-        if (normalized) events.set(normalized.id, normalized);
-      } else if (event && typeof event.id === "string" && SRS_RATINGS.includes(event.rating) && typeof event.day === "string") {
-        events.set(event.id, event);
-      }
-    });
-  }
-  const session=state.session&&typeof state.session==="object"?state.session:null;
-  if(session){
-    session.dueIds=uniqueIds(Array.isArray(session.dueIds)?session.dueIds:[]);
-    session.newIds=uniqueIds(Array.isArray(session.newIds)?session.newIds:[],session.dueIds);
-    const queuedIds=new Set([...session.dueIds,...session.newIds]);
-    session.completedIds=uniqueIds(Array.isArray(session.completedIds)?session.completedIds:[]).filter(id=>queuedIds.has(id));
-    if(!Array.isArray(session.results))session.results=[];
-  }
-  return {
-    dailyNewLimit: Number.isFinite(limit) ? Math.max(0, Math.min(100, Math.floor(limit))) : SRS_DEFAULTS.dailyNewLimit,
-    reviewEvents: [...events.values()],
-    session,
-    updatedAt: Number.isFinite(Number(state.updatedAt)) ? Number(state.updatedAt) : 0
-  };
-}
 
-function mergeSrsState(localValue, remoteValue) {
-  const local = normalizeSrsState(localValue);
-  const remote = normalizeSrsState(remoteValue);
-  const latest = local.updatedAt > remote.updatedAt ? local : remote;
-  const events = new Map();
-  [...remote.reviewEvents, ...local.reviewEvents].forEach(event => events.set(event.id, event));
-  return {
-    ...latest,
-    reviewEvents: [...events.values()],
-    updatedAt: Math.max(local.updatedAt, remote.updatedAt)
-  };
-}
 
-function migrateCardSrs(card) {
-  if (!card || typeof card !== "object") return card;
-  const ease = Number(card.ease);
-  const reps = Number(card.reps);
-  const lapses = Number(card.lapses);
-  const streak = Number(card.streak);
-  return {
-    ...card,
-    ivl: normalizeSrsInterval(card.ivl),
-    ease: Number.isFinite(ease) && ease >= 1.3 ? Math.min(3, ease) : 2.3,
-    reps: Number.isFinite(reps) && reps >= 0 ? Math.floor(reps) : 0,
-    lapses: Number.isFinite(lapses) && lapses >= 0 ? Math.floor(lapses) : 0,
-    streak: Number.isFinite(streak) && streak >= 0 ? Math.floor(streak) : 0,
-    lastReview: typeof card.lastReview === "string" ? card.lastReview : null,
-    lastReviewAt: Number.isFinite(Number(card.lastReviewAt)) ? Number(card.lastReviewAt) : 0,
-    isNew: typeof card.isNew === "boolean" ? card.isNew : false,
-    srsVersion: 1
-  };
-}
 
 function migrateAppSrsState() {
   if (!Array.isArray(S.cards)) S.cards = [];
@@ -509,6 +425,7 @@ function save() {
   if (!cloudSyncReady) return;
 
   cloudDirty = true;
+  saveRevision++;
   refreshSaveStatus();
   clearTimeout(cloudSyncTimer);
   cloudSyncTimer = setTimeout(syncToCloud, 1000);
@@ -529,7 +446,8 @@ async function syncBaseTombstones(store) {
       deletedAt: times[String(id)] || Date.now()
     })));
 
-    S.pendingDeletes[table] = [];
+    const sentIds = new Set(ids.map(String));
+    S.pendingDeletes[table] = S.pendingDeletes[table].filter(id => !sentIds.has(String(id)));
     ids.forEach(id => {
       delete times[String(id)];
       if (S.sync.hashes[table]) delete S.sync.hashes[table][String(id)];
@@ -614,6 +532,7 @@ async function syncToCloud() {
   }
 
   cloudSyncRunning = true;
+  const revision = saveRevision;
 
   try {
     const store = window.supabaseStore;
@@ -637,7 +556,7 @@ async function syncToCloud() {
       S.sync.settingsHash = settingsHash;
     }
 
-    cloudDirty = false;
+    cloudDirty = saveRevision !== revision;
     saveLocalState();
     cloudSyncError = false;
   } catch (error) {
@@ -666,104 +585,7 @@ async function syncToCloud() {
 }
 
 async function ask(p,box){box.textContent="Думаю…";try{const r=await AIAdapter.complete(p+"\nОтвечай по-русски, кратко, примеры на английском.");box.textContent=r.text;return r.ok?r.text:null}catch(e){box.textContent="ИИ-помощник сейчас недоступен. Остальные разделы работают без него.";return null}}
-let cardsUi={query:"",filter:"all",mode:"study",deck:null,index:0,flipped:false,reviewedIds:[]};
-let reviewUi={flipped:false};
-function cardTextKey(value){return String(value??"").trim().replace(/\s+/g," ").toLowerCase()}
-function newCardId(){let id=uid();while(S.cards.some(card=>card&&card.id===id))id=uid();return id}
-function hasCard(f,b){const front=cardTextKey(f),back=cardTextKey(b);return S.cards.some(c=>c&&cardTextKey(c.f)===front&&cardTextKey(c.b)===back)}
-function addCard(f,b){if(hasCard(f,b))return false;S.cards.push({id:newCardId(),f,b,due:today(),ivl:0,ease:2.3,reps:0,lapses:0,streak:0,lastReview:null,lastReviewAt:0,isNew:true,srsVersion:1});cardsUi.deck=null;save();return true}
 function addErr(w,r,u,t){const x=S.errors.find(e=>e.w===w);if(x)x.n++;else S.errors.push({id:uid(),w,r,u:u||"",t:t||"",n:1});save()}
-const dueCards=()=>S.cards.filter(c=>c&&!c.isNew&&cardIsDue(c));
-function dailyNewCards(){return S.cards.filter(card=>card&&card.isNew===true).slice(0,S.srs.dailyNewLimit)}
-function reviewCounts(){return{due:dueCards().length,newCards:dailyNewCards().length}}
-function reviewStats(){
-  const events=S.srs.reviewEvents,total=events.length,correct=events.filter(event=>event.rating!=="again").length;
-  const todayReviews=events.filter(event=>event.day===dayKey()).length;
-  const activeDays=new Set(events.map(event=>event.day));
-  let cursor=today(),streak=0;
-  if(!activeDays.has(dayKey(cursor)))cursor--;
-  while(activeDays.has(dayKey(cursor))){streak++;cursor--}
-  return{total,correct,today:todayReviews,successRate:total?Math.round(correct/total*100):0,streak};
-}
-function createReviewSession(){
-  const dueIds=uniqueIds(dueCards().sort((a,b)=>Number(a.due)-Number(b.due)).map(card=>card.id));
-  const newIds=uniqueIds(dailyNewCards().map(card=>card.id),dueIds);
-  return{date:dayKey(),dueIds,newIds,completedIds:[],results:[],startedAt:0,finishedAt:0,updatedAt:Date.now()};
-}
-function ensureReviewSession(){
-  let session=S.srs.session;
-  if(!session||session.date!==dayKey()||!Array.isArray(session.dueIds)||!Array.isArray(session.newIds)||!Array.isArray(session.completedIds)){
-    session=createReviewSession();
-    S.srs.session=session;
-    S.srs.updatedAt=session.updatedAt;
-    save();
-  }
-  session.dueIds=uniqueIds(session.dueIds);
-  session.newIds=uniqueIds(session.newIds,session.dueIds);
-  const queuedIds=new Set([...session.dueIds,...session.newIds]);
-  session.completedIds=uniqueIds(session.completedIds).filter(id=>queuedIds.has(id));
-  if(!Array.isArray(session.results))session.results=[];
-  const known=new Set([...session.dueIds,...session.newIds]);
-  const slots=session.startedAt?0:Math.max(0,S.srs.dailyNewLimit-session.newIds.length);
-  if(slots){
-    const additions=S.cards.filter(card=>card&&card.isNew===true&&!known.has(String(card.id))).slice(0,slots);
-    session.newIds.push(...additions.map(card=>String(card.id)));
-    if(additions.length){session.finishedAt=0;session.updatedAt=Date.now();S.srs.updatedAt=session.updatedAt;save()}
-  }
-  return session;
-}
-function reviewSessionEntries(session){
-  const ids=uniqueIds([...session.dueIds,...session.newIds]);
-  const completed=new Set(uniqueIds(session.completedIds)),byId=new Map(S.cards.map(card=>[String(card.id),card]));
-  return ids.filter(id=>!completed.has(id)&&byId.has(id))
-    .map(id=>byId.get(id));
-}
-function gradeCard(card,rating){
-  if(!card||!SRS_RATINGS.includes(rating))return;
-  const now=Date.now(),oldInterval=normalizeSrsInterval(card.ivl),oldEase=Math.min(3,Math.max(1.3,Number(card.ease)||2.3));
-  card.reps=(Number(card.reps)||0)+1;
-  card.lastReview=dayKey();
-  card.lastReviewAt=now;
-  card.isNew=false;
-  if(rating==="again"){
-    card.lapses=(Number(card.lapses)||0)+1;
-    card.streak=0;
-    card.ease=Math.max(1.3,oldEase-0.2);
-    card.ivl=0;
-  }else if(rating==="hard"){
-    card.streak=(Number(card.streak)||0)+1;
-    card.ease=Math.max(1.3,oldEase-0.15);
-    card.ivl=Math.max(1,calculateSrsInterval((oldInterval||1)*1.2));
-  }else if(rating==="good"){
-    card.streak=(Number(card.streak)||0)+1;
-    card.ivl=oldInterval<=0?3:oldInterval<=1?3:calculateSrsInterval(oldInterval*oldEase);
-    card.ease=Math.min(3,oldEase+0.05);
-  }else{
-    card.streak=(Number(card.streak)||0)+1;
-    card.ivl=oldInterval<=1?4:calculateSrsInterval(oldInterval*(oldEase+0.3));
-    card.ease=Math.min(3,oldEase+0.15);
-  }
-  card.due=today()+card.ivl;
-  const event={id:uid()+now.toString(36),cardId:String(card.id),day:dayKey(),rating,ts:now};
-  S.srs.reviewEvents.push(event);
-  S.srs.updatedAt=now;
-  const session=S.srs.session;
-  if(session&&session.date===dayKey()&&!session.finishedAt&&Array.isArray(session.dueIds)&&Array.isArray(session.newIds)&&
-      [...session.dueIds,...session.newIds].includes(String(card.id))){
-    if(!Array.isArray(session.completedIds))session.completedIds=[];
-    if(!Array.isArray(session.results))session.results=[];
-    if(!session.completedIds.includes(String(card.id)))session.completedIds.push(String(card.id));
-    session.results.push({cardId:String(card.id),rating});
-    session.updatedAt=now;
-    if(session.completedIds.length>=session.dueIds.length+session.newIds.length)session.finishedAt=now;
-  }
-  save();
-}
-function reviewCardMarkup(card,actionName,flipped,progress){
-  const action=actionName==="card"?"data-card-action":"data-review-action";
-  return`<div class="row"><span class="m">${esc(progress.label)}</span><span class="pill">${esc(cardStatus(card))}</span></div><div class="bar" role="progressbar" aria-label="Прогресс повторения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percent}"><i style="width:${progress.percent}%"></i></div><button class="flashcard-face review-card" ${action}="flip" aria-label="Открыть ответ"><small>${flipped?"Ответ · выбери оценку":"Вопрос · попробуй вспомнить"}</small>${esc(flipped?(card.b||"Без ответа"):(card.f||"Без вопроса"))}</button>${flipped?`<div class="review-ratings">${SRS_RATINGS.map((rating,index)=>`<button class="${index===0?"s":index===2?"p":""}" ${action}="rate" data-rating="${rating}">${rating==="again"?"Again":rating==="hard"?"Hard":rating==="good"?"Good":"Easy"}<small>${rating==="again"?"Не помню":rating==="hard"?"Сложно":rating==="good"?"Нормально":"Легко"}</small></button>`).join("")}</div>`:""}
-  <div class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0} · Ошибок: ${Number(card.lapses)||0}</div>`;
-}
 function nav(){
   const shortLabels={dashboard:"Главная",learn:"Учить",practice:"Практика",vocabulary:"Слова",progress:"Прогресс",coach:"Coach",settings:"Настр."};
   $("#nav").innerHTML=TABS.map(([key,label,icon])=>`<button class="${S.tab===key?"on":""}" data-k="${key}" ${S.tab===key?'aria-current="page"':""}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></button>`).join("");
@@ -833,86 +655,6 @@ function vDashboard(){
     <section class="c"><h2>Рекомендации</h2>${top.length?top.map(error=>`<div class="dashboard-item"><span><b>${esc(error.w)}</b><br><span class="m">Повторялось ${Number(error.n)||1} раз · ${esc(error.r)}</span></span></div>`).join(""):emptyState("Ошибок пока нет","Ошибки из практики и Inbox появятся здесь. Начни с короткого упражнения.",[["practice","grammar","Начать практику","p"]])}<div class="row">${top.length?sectionButton("practice","inbox","Старые ошибки"):""}${practiceMistakes?sectionButton("practice","error-review","Повторить ошибки ("+practiceMistakes+")"):sectionButton("practice","grammar","Начать практику")}</div></section>
     <section class="c"><h2>Быстрый старт</h2><div class="dashboard-actions">${sectionButton("practice","reading","Reading")}${sectionButton("practice","writing","Writing")}${sectionButton("practice","listening","Listening")}${sectionButton("coach","","AI Coach")}</div></section>
   </div>`;
-}
-function vReview(){
-  const session=ensureReviewSession(),entries=reviewSessionEntries(session),total=session.dueIds.length+session.newIds.length,done=session.completedIds.length;
-  const content=$("#v"),stats=reviewStats();
-  let html=`<p id="review-sync-error" class="m" role="alert" ${cloudSyncError?"":"hidden"}>Изменения сохранены на устройстве, но пока не синхронизированы.</p><div class="c"><h2>Daily Review</h2><div class="row"><span class="pill">К повторению: ${session.dueIds.length}</span><span class="pill">Новые: ${session.newIds.length}</span></div><label>Новых карточек в день<input id="daily-new-limit" type="number" min="0" max="100" step="1" value="${S.srs.dailyNewLimit}"></label><p class="m">Изменение лимита применяется к следующей очереди.</p><p class="m hotkeys-hint">Клавиши: Space — открыть ответ · 1–4 — оценка</p>
-</div>`;
-  if(!total){
-    html+=`<div class="c"><h2>Очередь завершена</h2><p>Сегодня новых и ожидающих повторения карточек нет.</p><div class="m">Повторено сегодня: ${stats.today} · Успех: ${stats.successRate}% · Серия: ${stats.streak} дн.</div></div>`;
-  }else if(!session.startedAt){
-    html+=`<div class="c"><p>Сначала повторяем карточки по сроку, затем отдельно пройдём новые.</p><button class="p" id="start-review">Начать повторение · ${total}</button></div>`;
-  }else if(entries.length){
-    const card=entries[0],percent=Math.round(done/total*100),kind=card.isNew?"Новая карточка":"Повторение";
-    html+=`<div class="c" id="daily-review-content">${reviewCardMarkup(card,"review",reviewUi.flipped,{label:`${kind} · ${Math.min(done+1,total)} из ${total}`,percent})}</div>`;
-  }else{
-    const counts={again:0,hard:0,good:0,easy:0};(session.results||[]).forEach(result=>{if(counts[result.rating]!=null)counts[result.rating]++});
-    html+=`<div class="c"><h2>Занятие завершено</h2><p>Карточек обработано: ${done} из ${total}</p><div class="row">${SRS_RATINGS.map(rating=>`<span class="pill">${rating}: ${counts[rating]}</span>`).join("")}</div><p>Успех за всё время: ${stats.successRate}% · Серия: ${stats.streak} дн.</p></div>`;
-  }
-  content.innerHTML=html;
-  const start=$("#start-review");if(start)start.onclick=()=>{session.startedAt=Date.now();session.updatedAt=session.startedAt;S.srs.updatedAt=session.startedAt;save();vReview()};
-  const limit=$("#daily-new-limit");if(limit)limit.onchange=()=>{const value=Number(limit.value);S.srs.dailyNewLimit=Number.isFinite(value)?Math.max(0,Math.min(100,Math.floor(value))):10;S.srs.updatedAt=Date.now();save();vReview()};
-  const reviewContent=$("#daily-review-content");if(reviewContent)reviewContent.onclick=handleDailyReviewAction;
-}
-function handleDailyReviewAction(event){
-  const button=event.target.closest("[data-review-action]");if(!button)return;
-  if(button.dataset.reviewAction==="flip"){reviewUi.flipped=!reviewUi.flipped;vReview();return}
-  if(button.dataset.reviewAction==="rate"&&reviewUi.flipped){
-    const session=ensureReviewSession(),card=reviewSessionEntries(session)[0];if(!card)return;
-    gradeCard(card,button.dataset.rating);reviewUi.flipped=false;vReview();
-  }
-}
-function cardIsDue(card){const due=Number(card.due);return !Number.isFinite(due)||due<=today()}
-function cardStatus(card){if(card.isNew)return "Новая";if(cardIsDue(card))return "К повторению";if(Number(card.ivl)>=21)return "Изучена";return "В процессе"}
-function filteredCardEntries(){const query=cardTextKey(cardsUi.query),filter=cardsUi.filter;return S.cards.map((card,index)=>({card,index})).filter(({card})=>{if(!card||typeof card!=="object")return false;const matchesText=!query||cardTextKey(card.f).includes(query)||cardTextKey(card.b).includes(query);if(!matchesText)return false;if(filter==="new")return card.isNew;if(filter==="due")return !card.isNew&&cardIsDue(card);if(filter==="learned")return Number(card.ivl)>=21;if(filter==="upcoming")return !card.isNew&&!cardIsDue(card)&&Number(card.ivl)<21;return true})}
-function refreshCardsDeck(resetIndex){let entries=filteredCardEntries();if(cardsUi.mode==="study")entries=entries.filter(({card})=>!cardsUi.reviewedIds.includes(String(card.id)));cardsUi.deck=entries;if(resetIndex)cardsUi.index=0;else cardsUi.index=Math.max(0,Math.min(cardsUi.index,cardsUi.deck.length-1));cardsUi.flipped=false}
-function renderCardsContent(){
-  const content=$("#cards-content");if(!content)return;
-  const all=S.cards,entries=filteredCardEntries(),deck=cardsUi.deck||[],learned=all.filter(card=>card&&Number(card.ivl)>=21).length,completion=all.length?Math.round(learned/all.length*100):0;
-  let html=cloudSyncError?'<p class="m" role="alert">Не удалось синхронизировать изменения. Они сохранены на устройстве; повторите позже.</p>':"";
-  html+=`<div class="m">Изучено: ${learned} из ${all.length}</div><div class="bar" role="progressbar" aria-label="Доля изученных карточек" aria-valuemin="0" aria-valuemax="${all.length||1}" ariavaluenow="${learned}"><i style="width:${completion}%"></i></div>`;
-  if(!all.length){content.innerHTML=html+emptyState("Карточек пока нет","Добавь слова из Notes, разбери English File или вставь выжимку в Inbox. Карточки появятся здесь.",[["learn","course","English File"],["learn","notes","My Notes"],["practice","inbox","Inbox"]]);return}
-  if(!entries.length){content.innerHTML=html+'<div class="c"><p>Поиск или фильтр не нашли карточек.</p></div>';return}
-  if(cardsUi.mode==="list"){
-    html+=`<p class="m">Найдено карточек: ${entries.length}</p><div class="cards-list">${entries.map(({card,index})=>`<article class="c"><div class="row"><span class="pill">${esc(cardStatus(card))}</span><span class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0}</span></div><h3>${esc(card.f||"Без вопроса")}</h3><details><summary>Показать ответ</summary><div class="out">${esc(card.b||"Без ответа")}</div></details><div class="row"><button class="p" data-card-action="study-index" data-card-index="${index}">Изучать</button></div></article>`).join("")}</div>`;
-    content.innerHTML=html;return
-  }
-  if(!deck.length){content.innerHTML=html+'<div class="c"><h2>Карточки пройдены</h2><p>В этом просмотре больше нет карточек.</p><button class="p" data-card-action="restart">Начать снова</button></div>';return}
-  const position=Math.min(cardsUi.index,deck.length-1),entry=deck[position],percent=Math.round((position+1)/deck.length*100);
-  html+=reviewCardMarkup(entry.card,"card",cardsUi.flipped,{label:`Карточка ${position+1} из ${deck.length}`,percent});
-  html+=`<div class="row"><button data-card-action="previous" ${position===0?"disabled":""}>Предыдущая</button><button data-card-action="flip">Перевернуть</button><button data-card-action="next" ${position===deck.length-1?"disabled":""}>Следующая</button><button data-card-action="shuffle">Перемешать</button></div>`;
-  content.innerHTML=html;
-}
-function handleCardsAction(event){
-  const button=event.target.closest("[data-card-action]");if(!button)return;
-  const action=button.dataset.cardAction,deck=cardsUi.deck||[];
-  if(action==="flip"){cardsUi.flipped=!cardsUi.flipped;renderCardsContent();return}
-  if(action==="previous"||action==="next"){cardsUi.index=Math.max(0,Math.min(cardsUi.index+(action==="next"?1:-1),deck.length-1));cardsUi.flipped=false;renderCardsContent();return}
-  if(action==="shuffle"){for(let i=deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]]}cardsUi.index=0;cardsUi.flipped=false;renderCardsContent();return}
-  if(action==="restart"){cardsUi.reviewedIds=[];refreshCardsDeck(true);renderCardsContent();return}
-  if(action==="study-index"){
-    cardsUi.mode="study";cardsUi.reviewedIds=[];refreshCardsDeck(true);
-    cardsUi.index=cardsUi.deck.findIndex(entry=>entry.index===Number(button.dataset.cardIndex));
-    $("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(item=>{const active=item.dataset.cardsMode==="study";item.setAttribute("aria-pressed",String(active));item.classList.toggle("p",active)});
-    renderCardsContent();return
-  }
-  if(action==="rate"&&cardsUi.flipped){
-    const card=deck[cardsUi.index]&&deck[cardsUi.index].card;if(!card)return;
-    gradeCard(card,button.dataset.rating);cardsUi.reviewedIds.push(String(card.id));refreshCardsDeck(false);renderCardsContent();
-  }
-}
-function vCards(){
-  if(!Array.isArray(S.cards)){$("#v").innerHTML='<div class="c"><h2>Карточки</h2><p class="m" role="alert">Не удалось загрузить список карточек.</p></div>';return}
-  cardsUi.reviewedIds=[];refreshCardsDeck(true);
-  $("#v").innerHTML=`<div class="c"><h2>Карточки</h2><p class="m">Сначала вспомни ответ, затем открой карточку и выбери оценку. Новые и ожидающие повторения выделены отдельно в Daily Review.</p><p class="m hotkeys-hint">Клавиши: Space — перевернуть · 1 Again · 2 Hard · 3 Good · 4 Easy</p>
-<div class="cards-controls"><label>Поиск<input id="cards-search" type="search" value="${esc(cardsUi.query)}" placeholder="Слово или перевод"></label><label>Фильтр<select id="cards-filter"><option value="all">Все карточки</option><option value="new">Новые</option><option value="due">К повторению</option><option value="learned">Изученные</option><option value="upcoming">В очереди</option></select></label></div><div class="row" id="cards-modes"><button data-cards-mode="study">Изучение</button><button data-cards-mode="list">Все карточки</button></div><div id="cards-content" aria-live="polite"></div></div>`;
-  $("#cards-search").value=cardsUi.query;$("#cards-filter").value=cardsUi.filter;
-  $("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(button=>{button.setAttribute("aria-pressed",String(button.dataset.cardsMode===cardsUi.mode));if(button.dataset.cardsMode===cardsUi.mode)button.classList.add("p")});
-  $("#cards-search").oninput=event=>{cardsUi.query=event.target.value;cardsUi.reviewedIds=[];refreshCardsDeck(true);renderCardsContent()};
-  $("#cards-filter").onchange=event=>{cardsUi.filter=event.target.value;cardsUi.reviewedIds=[];refreshCardsDeck(true);renderCardsContent()};
-  $("#cards-modes").onclick=event=>{const button=event.target.closest("[data-cards-mode]");if(!button)return;cardsUi.mode=button.dataset.cardsMode;refreshCardsDeck(true);$("#cards-modes").querySelectorAll("[data-cards-mode]").forEach(item=>{item.setAttribute("aria-pressed",String(item===button));item.classList.toggle("p",item===button)});renderCardsContent()};
-  $("#cards-content").onclick=handleCardsAction;renderCardsContent();
 }
 function vNotes(){$("#v").innerHTML=`<div class="c"><h2>Заметка / текст</h2><textarea id="nt" rows="6" placeholder="Вставь правило или пиши стилусом (Samsung переведёт рукопись в текст). Выдели кусок и нажми кнопку."></textarea>
 <div class="row"><button class="p" id="ai">Спросить ИИ</button><button class="s" id="tc">В карточки</button><button id="sn">Сохранить заметку</button></div><div id="ao" class="out" hidden></div></div>
@@ -1289,6 +1031,18 @@ function vCoach(){
 </p><label for="coach-mode">Focus</label><select id="coach-mode"><option value="grammar">Explain grammar clearly</option><option value="vocabulary">Help me use new vocabulary</option><option value="writing">Give feedback on my writing</option><option value="plan">Make a short B2 study plan</option></select><label for="coach-prompt">Your question or text</label><textarea id="coach-prompt" rows="7" placeholder="Например: объясни разницу между used to и be used to..."></textarea><div class="row"><button class="p" id="coach-ask">Ask AI Coach</button></div><div id="coach-answer" class="out" hidden></div></div>`;
   $("#coach-ask").onclick=()=>{const prompt=$("#coach-prompt").value.trim(),answer=$("#coach-answer"),mode=$("#coach-mode").value;if(!prompt){answer.hidden=false;answer.textContent="Добавь вопрос или текст, чтобы начать.";return}answer.hidden=false;ask(`Ты персональный преподаватель английского уровня B2. Фокус: ${mode}. Дай конкретный и доброжелательный ответ на русском, примеры — на английском.\n\n${prompt}`,answer)};
 }
+function aiSettingsCard(){
+  const c=AIAdapter.getConfig();
+  const field=(id,label,type,value,hint)=>`<label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" placeholder="${hint}" autocomplete="off" spellcheck="false">`;
+  return `<section class="c"><h2>AI-провайдер</h2><p class="m">OpenAI-совместимый API для AI Coach, Notes и Labs. Ключ хранится только в этом браузере и не попадает в облако и резервные копии. Используйте отдельный ключ с лимитом расходов.</p>${field("ai-url","Base URL","url",c.baseUrl,"https://api.openai.com/v1")}${field("ai-key","API Key","password",c.apiKey,"sk-…")}${field("ai-model","Model","text",c.model,"имя модели")}<div class="row"><button class="p" id="ai-save">Сохранить</button><button id="ai-test">Проверить соединение</button><button id="ai-clear">Удалить ключ</button></div><p class="m" id="ai-status" role="status"></p></section>`;
+}
+function bindAiCard(){
+  const status=$("#ai-status");if(!status)return;
+  const read=()=>({baseUrl:$("#ai-url").value,apiKey:$("#ai-key").value,model:$("#ai-model").value});
+  $("#ai-save").onclick=()=>{try{AIAdapter.configure(read());status.textContent="Настройки сохранены."}catch(e){status.textContent=e.message}};
+  $("#ai-clear").onclick=()=>{AIAdapter.clearConfig();$("#ai-key").value="";status.textContent="Настройки AI удалены из браузера."};
+  $("#ai-test").onclick=async()=>{status.textContent="Проверяю…";status.textContent=(await AIAdapter.testConnection(read())).message};
+}
 function vSettings(){
   const email=activeUser&&activeUser.email?esc(activeUser.email):"Local device data";
   const on=slangOn();
@@ -1296,8 +1050,10 @@ function vSettings(){
   <section class="c"><h2>Slang Mode</h2><p class="m">Выключен по умолчанию. Когда включён, в Practice появляется плашка Learn Slang, а раздел Learn получает разговорный словарь с пояснениями. Формальные задания не меняются.</p><p><b>Статус:</b> ${on?"включён":"выключен"}</p><button id="slang-toggle" class="${on?"s":"p"}" aria-pressed="${on}">${on?"Выключить Slang Mode":"Включить Slang Mode"}</button></section>
   <section class="c"><h2>Данные и резервные копии</h2><p class="m">Копия содержит все данные приложения (ключ eng), фон (eng-wall) и прогресс Practice. Импорт заменяет текущие данные; перед заменой автоматически скачивается копия текущих.</p><div class="row"><button class="p" id="backup-export">Экспорт данных (JSON)</button><button id="backup-import-btn">Импорт данных</button><button id="mistakes-csv">Ошибки (CSV)</button></div><input type="file" id="backup-file" accept="application/json,.json" hidden><p id="backup-status" class="m" role="status" aria-live="polite"></p><p class="m" id="persist-status"></p></section>
   <section class="c"><h2>Диагностика приложения</h2><p class="m">Проверяет контент (задания, ответы, юниты), миграции данных и ключевые экраны. Ничего не меняет в твоих данных.</p><div class="row"><button id="selftest-run">Проверить приложение</button></div><div id="selftest-out" aria-live="polite"></div></section>
+  ${aiSettingsCard()}
   <section class="c"><h2>Learning preferences</h2>`;
-    const themeSlot=$("#settings-theme-slot");
+    bindAiCard();
+  const themeSlot=$("#settings-theme-slot");
   if(themeSlot&&themePanel){themeSlot.append(themePanel);themePanel.hidden=false}
   const signOut=$("#sign-out");
   if(signOut)signOut.onclick=async()=>{const status=$("#account-status");try{await window.supabaseStore.signOut();activeUser=null;cloudSyncReady=false;cloudSnapshotReady=false;$("#auth-overlay").style.display="flex";$("#auth-message").textContent="Вы вышли. Локальные данные сохранены на устройстве.";}catch(error){if(status)status.textContent="Не удалось выйти: "+(error.message||"ошибка")}};
@@ -1317,16 +1073,6 @@ $("#theme").onclick=e=>{const t=e.target.dataset.t;if(t){S.theme=t;save();theme(
 $("#grad").onclick=()=>{try{localStorage.setItem("eng-wall","linear-gradient(150deg,#c9d3bd,#e6d9bd)")}catch(e){}S.theme="wall";save();theme()};
 $("#wp").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{localStorage.setItem("eng-wall","url("+r.result+")")}catch(x){$("#sync").textContent="Картинка слишком большая, выбери поменьше."}S.theme="wall";save();theme()};r.readAsDataURL(f)};
 let COL=null,WALL="",ITEMS=[],PRE=false;try{WALL=localStorage.getItem("eng-wall")||""}catch(e){}
-const UPG=[["good","great · excellent · impressive · worthwhile · decent","very excellent ✗ → absolutely excellent; really impressive ✓"],["bad","awful · terrible · disappointing · poor","very terrible ✗ → absolutely terrible; bad at + -ing, bad for + noun"],["very","extremely · incredibly · really · pretty · seriously","very не ставим перед крайними прилагательными (very huge ✗ → absolutely huge); really — разговорнее"],["fully","completely · totally · entirely · thoroughly","I fully agree ✓, I very agree ✗; completely different, но fully aware"],["think","reckon · figure · I’d say · it strikes me that · I’m inclined to think","I don’t think it will ✓ (отрицание на think), I think it won’t звучит неестественно; think of/about + -ing"]];
-const PE={1:"reporting lost luggage",3:"renting a car",5:"making a police report",7:"talking about house rules",9:"giving directions in a building"};
-const LES=[["1A","Why did they call you that?","pronouns","names","Reflexive: I enjoyed myself, но each other = друг друга (не themselves).",[]],["1B","Life in colour","adjectives","adjective suffixes","Прилагательные не меняются по числу: two expensive cars ✓. Порядок: мнение → размер → возраст → цвет → материал.",[]],["2A","Get ready! Get set! Go!","present tenses","packing","Stative verbs (know, want, like, belong) не употребляем в -ing: I’m knowing ✗.",[]],["2B","Go to checkout","possessives","shops and services","’s для людей, of между предметами; на -s только ’ (workers’ job); дом/магазин опускаем: at my parents’; Tom and Mary’s (общее) ≠ Tom’s and Mary’s.",[]],["3A","Grow up!","past simple, past continuous, used to","stages of life","used to + V (I used to live), а be used to + -ing — другое; в вопросе did you use to.",[]],["3B","Photo albums","prepositions","photography","discuss sth (не discuss about); depend on; listen to; at/in/on для времени и места.",[]],
-["4A","Don’t throw it away!","future forms: will / shall and be going to","rubbish and recycling","will — решение в момент речи и мнение; going to — план или признаки; Present Continuous — договорённость. После when/before/until/as soon as/if — Present Simple, не will.",[["I’ll give you a hand.","Давай помогу (решение прямо сейчас)","will, а не going to: решения заранее нет","I’ll sort it."],["I’m going to cut down on plastic.","Собираюсь сократить пластик","cut down on + -ing / noun","I’m gonna cut down on it."],["Look at those clouds, it’s going to rain.","Будет дождь (видно по признакам)","по признакам — going to; просто мнение — I think it’ll rain","It’s gonna pour."],["Shall I take the rubbish out?","Мне вынести мусор?","shall только с I/we (предложение, совет); Shall they ✗","Want me to take it out?"],["I’m meeting her at six.","Встречаюсь с ней в шесть","Present Continuous + время = договорились; не will","I’m seeing her at six."],["When I get home, I’ll recycle it.","Когда приду, переработаю","when I will get ✗ → when I get",""],["I don’t think it will work.","Думаю, не сработает","отрицание переносим на think","I doubt it’ll work."],["throw it away","выбросить это","throw it away ✓, throw away it ✗ (с существительным оба: throw away the bottle)","chuck it"],["a waste of time/money","пустая трата","waste OF, не for; waste time playing (-ing)","total waste"],["rubbish","мусор","неисчисляемое: rubbishes ✗, a piece of rubbish; AmE: trash/garbage",""],["single-use / disposable","одноразовый","single-use plastic; disposable — прилагательное",""],["reduce, reuse, recycle","сократить, использовать повторно, переработать","recycle → recycling bin; reuse ≠ recycle",""],["I’m into upcycling.","Мне зашёл апсайклинг","be into + -ing / noun","I’m low-key into it."],["I’m looking forward to doing it.","Жду с нетерпением","look forward TO + -ing (to — предлог, не to do)",""],["It’s about time we recycled more.","Давно пора больше перерабатывать","It’s about time + Past Simple (we recycled), не would/present",""]]],
-["4B","Put it on your CV","first and second conditionals","study and work","1st: if + Present, will. 2nd: if + Past, would (if I were you). После if никогда will/would. unless = if … not (unless you don’t ✗).",[["If I find a job, I’ll move.","Если найду работу, перееду","if I will find ✗",""],["If I were you, I’d apply.","На твоём месте я бы подал","were для всех лиц; apply FOR a job, apply TO a company","If I were you…"],["experience","опыт","неисчисляемое: much experience; an experience = случай",""],["good at / qualified for","хорош в / квалифицирован для","good at + -ing",""]]],
-["5A","Screen time","present perfect simple","television","for + период, since + точка; с yesterday/ago — только Past Simple: I have seen it yesterday ✗.",[]],["5B","A quiet life?","present perfect continuous","the country","Процесс → continuous (I’ve been reading), результат → simple (I’ve read 3 books). Stative verbs в continuous не ставим.",[]],["6A","What the waiter really thinks","obligation, necessity, prohibition, advice","at a restaurant","mustn’t = ЗАПРЕЩЕНО; don’t have to = не обязательно (можешь, но не обязан); haven’t to ✗ → don’t have to (do/does/did + have to); needn’t + V без to.",[]],["6B","Do it yourself","can, could, be able to","DIY and repairs, paraphrasing","I will can ✗ → will be able to; be able to нужен в perfect-временах и после предлогов (being able to).",[]],["7A","Take your cash","phrasal verbs","cash machines, phrasal verbs","С местоимением разделяются: turn it off ✓, turn off it ✗.",[]],["7B","Shall we go out or stay in?","verb patterns","live entertainment","+ -ing: enjoy, avoid, suggest, spend time; + to: want, decide, hope; make/let + object + V без to; look forward TO + -ing.",[]],["8A","Treat yourself","have something done","looking after yourself","have + object + V3: I had my hair cut (сделали мне); I cut my hair = сама.",[]],["8B","Sites and sights","the passive, defining and non-defining relative clauses","wars and battles, historic buildings","has done ✗ → has been done. who/which/that опускаем, если они не подлежащее; non-defining — запятые и не that.",[]],["9A","Total recall","reported speech","word building","told me ✓, said me ✗; сдвиг времён (will → would); в косвенном вопросе нет инверсии.",[]],["9B","Here comes the bride","third conditional and other uses of the past perfect, adverbs","weddings","If + Past Perfect, would have + V3; после if не would have.",[]],["10A","The land of the free?","be, do and have: auxiliary and main verbs","British and American English","do — вспомогательный, не меняем have got/have в вопросах: Do you have…? (AmE) / Have you got…? (BrE).",[]],["10B","Please turn over your papers","revision of verb forms","exams","Повтори ошибки из банка + Gerund vs Infinitive из Notes.",[]]];
-const SEEDV=[["1. Добавление мысли","Also|также\nMoreover|более того\nBesides|кроме того\nIn addition|в дополнение\nWhat is more|более того\nAnother thing is that|ещё одна вещь — это…\nsuch as|такие как\nOne shocking fact is that|один шокирующий факт — это…\nOn top of that|плюс ко всему\nNot only that|и это ещё не всё"],["2. Opinion","In my opinion|по моему мнению\nPersonally|лично я\nAs for me|что касается меня\nI feel like|мне кажется/ощущение\nIt seems to me that|мне кажется, что\nFrom my point of view|с моей точки зрения\nAs far as I know|насколько я знаю\nIt’s safe to say|можно с уверенностью сказать\nObviously|очевидно\nLuckily|к счастью\nUnfortunately|к сожалению\nI guess|ну, наверное"],["3. Согласие и несогласие","One advantage is…|одно из преимуществ — это…\nOne disadvantage is…|одним из недостатков это…\nThe main problem is…|главная проблема это…\nIt is convenient|это удобно\nIt saves time|это экономит время\nIt can be stressful|это может быть стрессово\nAnother advantage is…|другое преимущество это…\nGood thinking, X, that could work really well|хорошая идея, X, это могло бы сработать\nThat’s a really interesting idea, but…|это реально крутая идея, но…\nover and over|снова и снова"],["4. Заметки","First of all|прежде всего\nfor example|например\nHowever|однако\nIn conclusion|в заключение\nTo sum up|подводя итог\nOn the other hand|с другой стороны\nalthough|хотя\nbut at the same time|в то же время\nSecondly|во-вторых\nFinally|наконец\nAt first glance|на первый взгляд\nNevertheless|тем не менее\nAll in all|в целом\nFrankly|прямо скажем\nTo be fair|если по-честному / с другой стороны\nin a way|в каком-то смысле\nthough (в конце)|впрочем, хотя\nafter all|в конце концов\nno wonder|неудивительно\nI mean|то есть\nmore or less|плюс-минус"],["5. Чувство/мнение","enjoyable|приятный\nentertaining|развлекательный\nrelaxing|расслабляющий\ngripping|захватывающий\nboring|скучный\npredictable|предсказуемый\nimpressive|впечатляющий\ndecent|приличный\noverwhelming|слишком, перебор\npointless|бессмысленный\nworth it|того стоит\nmeh|так себе"],["6. Фразы про себя","Personally, I prefer…|лично я предпочитаю\nI enjoy|мне нравится\nI spend a lot of time|я трачу много времени\nI’m interested in|я интересуюсь\nI’m fond of|я увлекаюсь\nI’m a big fan of|я большой фанат\nI usually|обычно я\nMost of the time|большую часть времени\nI find it interesting that|мне кажется интересным, что…"],["7. Причина","since|так как\nas|так как\nthat’s why|вот почему\nthe reason is that|причина в том, что\ndue to|из-за\nOne of the main reasons is that…|одна из главных причин"],["8. Уверенность","It’s safe to say…|можно уверенно сказать\nThere is no doubt that…|нет сомнений, что\nIt is obvious that…|очевидно, что\nIt’s clear that…|ясно, что"],["9. Результат","As a result|в результате\nTherefore|поэтому\nSo|поэтому"],["10. Сленг и фразы","Nowadays, it’s becoming more common to…|в наши дни становится популярнее\nPeople tend to…|люди склонны\nIt can have a positive/negative effect on…|это может влиять\nbasically|короче, по сути\nkinda / kind of|типа, как бы\nsort of|вроде как\npretty much|в общем-то, почти что\nfair enough|ну ладно, справедливо\nlow-key|по-тихому, немного\nI’m down|я за / не против\nI’m into it|мне заходит\nat this point|на этом этапе, уже"]];
-const PIT={"However":"⚠ After However — запятая; это не соединяет два предложения без точки","although":"⚠ although + целое предложение (не + noun); although … but ✗","due to":"⚠ due to + существительное; перед предложением → because","I’m into it":"⚠ be into + noun / -ing","I’m interested in":"⚠ interested IN + -ing","I’m fond of":"⚠ fond OF + -ing","I spend a lot of time":"⚠ spend time + -ing (не to do)","Besides":"⚠ besides = кроме того; beside = рядом","People tend to…":"⚠ tend to + V","Personally, I prefer…":"⚠ prefer + -ing / to + V; prefer A to B","since":"⚠ since в начале предложения = так как; since + точка времени — другое значение"};
-const SEEDN=[["Passive voice","BE + V3. Важно не кто делает, а что сделано.\nPresent: am/is/are + V3 · Past: was/were + V3 · Present Perfect: have/has been + V3 · Future: will be + V3 · Continuous: is being + V3.\n⚠ The homework has done ✗ → has been done ✓. by — только если важно, кто: directed by Nolan.\nЧасто: books, films, homework, languages, songs."],["Relative clauses","who — люди; which — предметы/животные; that — люди и предметы; whose — чей; where — где; when — когда.\n⚠ who/which/that можно опустить, если они НЕ подлежащее: The book I bought ✓, The girl I know ✓. Если после них идёт глагол (The girl who sings) — убрать нельзя.\nDefining (без запятых, нужно для уточнения): The girl who was invited came. Non-defining (запятые, доп. инфо): Elizabeth, who was invited, came.\nwho — оба типа; which — лучше для non-defining; that — только defining."],["Wish / If only","wish / if only + Past Simple — сожаление о настоящем: I wish I could take a selfie. If only — сильнее, чем wish.\nwish / if only + subject + would — хотим изменить поведение/ситуацию, это раздражает: I wish galleries would give more space.\n⚠ Про прошлое — Past Perfect: I wish I had passed my exam (в твоей заметке было passed — для прошлого нужно had passed)."],["Modals","must — обязанность изнутри, лично важно: I must study. mustn’t — ЗАПРЕЩЕНО.\nhave to — приходится (правило, обстоятельства): I have to wake up at 6. don’t have to — не обязательно (можешь, но не обязан).\nneed to — нужно, внутренняя необходимость. don’t need to / needn’t — не нужно.\n⚠ haven’t to ✗: have to — обычный глагол → do/does/did + have to.\ncan — могу сейчас; can’t / cannot (формальнее). could — мог в прошлом / вежливо (Could you help me?) / возможность. may — возможность, формальнее. might — менее уверенно, чем may.\nbe able to — где can нельзя: I will can swim ✗ → I will be able to swim; perfect-времена, gerund (being able to).\nwill — будущее и предсказание: I think it will rain."],["Possessives","’s — для людей; of — между предметами (noun + of + noun).\nСлово на -s: только ’ (workers’ job, students’ work).\nМожно опустить house/home/shop: I go to my parents’.\nTom and Mary’s (общее) ≠ Tom’s and Mary’s (у каждого своё).\nof + притяжательное местоимение / имя / noun + ’s после a/an/this/that."],["with + noun + …","with + noun + V-ing — причина в активе/процессе: With my classmate often lying, I hate her.\nwith + noun + V3 — пассив: With my dish eaten, I felt upset."],["Gerund vs Infinitive","TO + V: цель (I need time to study); после be + прил. (glad to hear); глагол + person (told me to wait); too/enough + прил. (too young to be); would like/love/prefer/hate (I’d like to eat); wh- (I don’t know what to do).\n-ING: подлежащее (Cheating isn’t allowed); после предлогов (best in cheating); spend/waste + time/money (spend money playing); like/love/hate/prefer/don’t mind (I hate studying); not + -ing (I love not having to go).\nV без to: после do/does/did (He didn’t ask); после модальных (should remember); make/let + person (She made me cry).\n⚠ look forward TO и be into — to/into предлоги → дальше -ing."]];
-const SEEDC=[["The homework has ___ done. (passive)","been → has been done (has done ✗)"],["I ___ swim next year (can + will)","will be able to swim (will can ✗)"],["«Тебе не обязательно» — mustn’t или don’t have to?","don’t have to (mustn’t = запрещено)"],["I wish I ___ (can) take a selfie.","could (wish + Past Simple)"],["The girl who I know — можно убрать who?","Да: The girl I know. (who не подлежащее)"],["Elizabeth ___ was invited ___ came — запятые?","Да, non-defining: запятые, that нельзя"],["He made me ___ (cry).","cry — make/let + person + V без to"],["I’m the best ___ cheating.","in — после предлога -ing"],["Tom and Mary’s house — чей?","общий дом; у каждого свой: Tom’s and Mary’s"]];
 function seed(){if(S.seeded)return;let i=0;const mk=(f,b)=>{if(hasCard(f,b))return;S.cards.push({id:newCardId(),f,b,due:today()+Math.floor(i++/10),ivl:0,ease:2.3,reps:0,lapses:0,streak:0,lastReview:null,lastReviewAt:0,isNew:true,srsVersion:1})};SEEDV.forEach(s=>s[1].split("\n").forEach(l=>{const[p,q]=l.split("|");mk(p,q+(PIT[p]?"\n"+PIT[p]:""))}));SEEDC.forEach(c=>mk(c[0],c[1]));SEEDV.forEach(s=>S.notes.push({id:uid(),t:s[0]+"\n"+s[1].split("\n").map(x=>x.replace("|"," — ")).join("\n")}));SEEDN.forEach(n=>S.notes.push({id:uid(),t:n[0]+"\n"+n[1]}));S.seeded=1;save()}
 function theme(){const u=S.ui||{},r=document.documentElement,st=r.style,g=S.theme!=="bento";r.dataset.theme=g?S.theme:"";st.setProperty("--op",u.op??(g?.65:1));st.setProperty("--bl",(u.bl??(g?14:0))+"px");st.setProperty("--acc",u.acc||"#8fa58b");st.setProperty("--ai",u.ai||"#1f261d");st.setProperty("--fs",u.fs||1);st.setProperty("--dn",u.dn||1);document.body.style.backgroundImage=S.theme==="wall"?(WALL||"linear-gradient(150deg,#c9d3bd,#e6d9bd)"):(S.theme==="sage"?"linear-gradient(160deg,#8da086,#5f7358)":"");const o=$("#op"),b=$("#bl");if(o){o.value=(u.op??(g?.65:1))*100;b.value=u.bl??(g?14:0)}}
 async function loadWall(){try{const s=await COL.doc("wall").get();if(s.exists){WALL="url("+s.data().d+")";try{localStorage.setItem("eng-wall",WALL)}catch(e){}theme()}}catch(e){}}
@@ -1657,8 +1403,12 @@ requestPersistentStorage();
     return true;
   }
 
+  let reconnecting = false;
   window.addEventListener("online", () => {
-    if (offlineMode) initAuth();
+    if (offlineMode && !reconnecting) {
+      reconnecting = true;
+      initAuth().finally(() => { reconnecting = false; });
+    }
   });
 
   signUpButton.addEventListener("click", async () => {

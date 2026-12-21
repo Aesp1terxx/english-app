@@ -3849,211 +3849,6 @@ window.SUPABASE_ANON_KEY = "sb_publishable_cuASeaZ24MNoGpp3IdnnEA_exLbcvAy";
 })();
 </file>
 
-<file path="library-content.js">
-(function () {
-  "use strict";
-
-  // Каталог юнитов B1 → B2.
-  // Каждый юнит: { id, level, title, theory: { rules, examples }, vocab: [{ w, t, ex }], tasks: [topicIds] }.
-  // tasks — id тем из window.PRACTICE_PACKS (practice-content.js).
-  // Юнит закрывается при точности ≥70% (не меньше 5 ответов) и повторении ≥80% его карточек.
-  window.LIBRARY_PACKS = [
-    {
-      id: "b1-perfect-tenses",
-      level: "B1",
-      title: "Present Perfect и since / for",
-      theory: {
-        rules: [
-          "Present Perfect = have / has + V3. Связывает прошлое с настоящим.",
-          "since + точка во времени (since 2020); for + период (for three years).",
-          "С yesterday, ago, last year используется только Past Simple."
-        ],
-        examples: [
-          "I have lived here since 2019.",
-          "She has worked in this bank for five years.",
-          "I saw him yesterday. ✓  /  I have seen him yesterday. ✗"
-        ]
-      },
-      vocab: [
-        { w: "achieve", t: "достигать", ex: "She achieved her goal in May." },
-        { w: "improve", t: "улучшать(ся)", ex: "My English has improved a lot this year." },
-        { w: "launch", t: "запускать", ex: "The company has launched a new app." },
-        { w: "research", t: "исследование", ex: "They have done research on sleep for years." },
-        { w: "deadline", t: "срок сдачи", ex: "We have missed the deadline twice." },
-        { w: "recently", t: "недавно", ex: "I have recently started running." }
-      ],
-      tasks: ["tenses"]
-    },
-    {
-      id: "b1-conditionals",
-      level: "B1",
-      title: "Условные предложения 1 и 2",
-      theory: {
-        rules: [
-          "First Conditional: if + Present Simple, will + V (реальное будущее).",
-          "Second Conditional: if + Past Simple, would + V (воображаемая ситуация).",
-          "После if не ставим will / would в придаточной части."
-        ],
-        examples: [
-          "If it rains, we will stay at home.",
-          "If I had more time, I would learn Italian.",
-          "If I will see him, I'll tell him. ✗"
-        ]
-      },
-      vocab: [
-        { w: "chance", t: "шанс", ex: "If you apply now, you have a good chance of winning." },
-        { w: "afford", t: "позволить себе", ex: "If I had more money, I could afford a holiday." },
-        { w: "reward", t: "награда", ex: "If you finish early, you will get a reward." },
-        { w: "upgrade", t: "обновить / улучшить", ex: "If the phone breaks, I will upgrade it." },
-        { w: "careful", t: "осторожный", ex: "If you are careful, you won't make mistakes." },
-        { w: "in advance", t: "заранее", ex: "If you book in advance, the ticket is cheaper." }
-      ],
-      tasks: ["conditionals"]
-    }
-    ,
-    {
-      id: "b1-reported-speech",
-      level: "B1",
-      title: "Косвенная речь (Reported Speech)",
-      theory: {
-        rules: [
-          "После глагола в прошедшем времени (said, told) время сдвигается назад: am/is → was, will → would, can → could.",
-          "Say + (that); tell + человек: He told me that… (но не said me).",
-          "Указатели времени меняются: tomorrow → the next day, yesterday → the day before, now → then.",
-          "В косвенном вопросе порядок слов прямой, без did / do: She asked where I lived."
-        ],
-        examples: [
-          "“I am tired.” → She said (that) she was tired.",
-          "“I will call you tomorrow.” → He said he would call me the next day.",
-          "“Where do you live?” → She asked me where I lived.",
-          "She asked me where did I live. ✗"
-        ]
-      },
-      vocab: [
-        { w: "claim", t: "утверждать", ex: "He claimed that he had never met her." },
-        { w: "admit", t: "признавать", ex: "She admitted that she had made a mistake." },
-        { w: "insist on", t: "настаивать на", ex: "The manager insisted on finishing the report." },
-        { w: "suggest", t: "предлагать", ex: "He suggested going to the cinema." },
-        { w: "warn", t: "предупреждать", ex: "They warned us not to travel at night." },
-        { w: "reply", t: "отвечать", ex: "She replied that she would think about it." }
-      ],
-      tasks: ["reported-speech"]
-    },
-    {
-      id: "b1-relative-clauses",
-      level: "B1",
-      title: "Определительные придаточные (who, which, whose, where)",
-      theory: {
-        rules: [
-          "who — люди, which — предметы, that — и то и другое (только в defining-придаточных).",
-          "whose = чей: the woman whose car was stolen.",
-          "where — место, when — время: the café where we met.",
-          "Если who / which / that — дополнение, его можно опустить: the book (that) I bought.",
-          "Non-defining придаточные выделяются запятыми, that в них не используется."
-        ],
-        examples: [
-          "The man who lives next door is a doctor.",
-          "The book (that) I bought yesterday is useful.",
-          "My sister, who lives in Canada, is visiting us.",
-          "The book which I bought it yesterday… ✗"
-        ]
-      },
-      vocab: [
-        { w: "neighbour", t: "сосед", ex: "My neighbour, who is a dentist, has a lovely garden." },
-        { w: "colleague", t: "коллега", ex: "A colleague whose desk is next to mine speaks four languages." },
-        { w: "stolen", t: "украденный", ex: "The car which was stolen has been found." },
-        { w: "designer", t: "дизайнер", ex: "I met a designer who works for a big studio." },
-        { w: "district", t: "район", ex: "This is the district where I grew up." },
-        { w: "useful", t: "полезный", ex: "The app that I use every day is really useful." }
-      ],
-      tasks: ["relative-clauses"]
-    },
-    {
-      id: "b2-inversion",
-      level: "B2",
-      title: "Инверсия после отрицательных наречий",
-      theory: {
-        rules: [
-          "После Never, Rarely, Seldom, Hardly, Not only, Little, Only then в начале предложения вспомогательный глагол идёт перед подлежащим.",
-          "Hardly had + подлежащее + V3 + when…; No sooner had… than…",
-          "Not only + вспомогательный + подлежащее + глагол, but … also…",
-          "Если вспомогательного глагола нет, добавляем do / does / did."
-        ],
-        examples: [
-          "Never have I seen such a beautiful sunset.",
-          "Hardly had we sat down when the phone rang.",
-          "Not only did she pass the exam, but she also got the highest mark.",
-          "Never I have seen… ✗"
-        ]
-      },
-      vocab: [
-        { w: "seldom", t: "редко", ex: "Seldom do we eat out during the week." },
-        { w: "scarcely", t: "едва", ex: "Scarcely had she arrived when the meeting began." },
-        { w: "no sooner", t: "как только", ex: "No sooner had he left than it started to rain." },
-        { w: "sunset", t: "закат", ex: "Never have I seen such a beautiful sunset." },
-        { w: "achievement", t: "достижение", ex: "Rarely does a young player reach such an achievement." },
-        { w: "emphasis", t: "акцент", ex: "Inversion adds emphasis to a formal sentence." }
-      ],
-      tasks: ["inversion"]
-    },
-    {
-      id: "b2-mixed-conditionals",
-      level: "B2",
-      title: "Смешанные условные предложения",
-      theory: {
-        rules: [
-          "Прошлое условие → настоящий результат: If + Past Perfect, would + V. If I had studied medicine, I would be a doctor now.",
-          "Настоящее условие → прошлый результат: If + Past Simple, would have + V3. If I were braver, I would have said no.",
-          "Часть if и главная часть могут относиться к разным временным планам.",
-          "После if не ставим would, would have."
-        ],
-        examples: [
-          "If I had taken the job, I would be living in Berlin now.",
-          "If she were more careful, she wouldn't have lost the keys.",
-          "If I would have known… ✗"
-        ]
-      },
-      vocab: [
-        { w: "regret", t: "сожалеть", ex: "I regret not taking that job." },
-        { w: "opportunity", t: "возможность", ex: "If I had taken the opportunity, my life would be different." },
-        { w: "consequence", t: "последствие", ex: "Every decision has a consequence." },
-        { w: "decision", t: "решение", ex: "If I had made a different decision, I would be abroad now." },
-        { w: "careless", t: "небрежный", ex: "If he weren't so careless, he wouldn't have broken it." },
-        { w: "turn out", t: "оказываться", ex: "Things turned out better than I had expected." }
-      ],
-      tasks: ["mixed-conditionals"]
-    },
-    {
-      id: "b2-articles-advanced",
-      level: "B2",
-      title: "Артикли: тонкие случаи",
-      theory: {
-        rules: [
-          "Нулевой артикль: с общими понятиями во мн. числе и несчитаемыми (Life is short. Music helps me relax).",
-          "the — когда предмет единственный или уже известен: the sun, the report we discussed.",
-          "the + прилагательное = группа людей: the rich, the elderly.",
-          "Названия: the United States, the Alps, the Thames, но Lake Geneva, Mount Everest, France."
-        ],
-        examples: [
-          "I love music, but I did not like the music at the party.",
-          "The elderly need more support.",
-          "She lives in the Netherlands, near the Rhine."
-        ]
-      },
-      vocab: [
-        { w: "elderly", t: "пожилые", ex: "The elderly often need extra help." },
-        { w: "approach", t: "подход", ex: "We need a new approach to the problem." },
-        { w: "society", t: "общество", ex: "Society is changing quickly." },
-        { w: "environment", t: "окружающая среда", ex: "The environment needs protection." },
-        { w: "unemployed", t: "безработный", ex: "The unemployed can get free training." },
-        { w: "in particular", t: "в частности", ex: "I like fruit, apples in particular." }
-      ],
-      tasks: ["articles-advanced"]
-    }
-  ];
-})();
-</file>
-
 <file path="self-test.js">
 (function () {
   "use strict";
@@ -4469,6 +4264,317 @@ window.SUPABASE_ANON_KEY = "sb_publishable_cuASeaZ24MNoGpp3IdnnEA_exLbcvAy";
 })();
 </file>
 
+<file path="library-content.js">
+(function () {
+  "use strict";
+
+  // Каталог юнитов B1 → B2.
+  // Каждый юнит: { id, level, title, theory: { rules, examples }, vocab: [{ w, t, ex }], tasks: [topicIds] }.
+  // tasks — id тем из window.PRACTICE_PACKS (practice-content.js).
+  // Юнит закрывается при точности ≥70% (не меньше 5 ответов) и повторении ≥80% его карточек.
+  window.LIBRARY_PACKS = [
+    {
+      id: "b1-perfect-tenses",
+      level: "B1",
+      title: "Present Perfect и since / for",
+      theory: {
+        rules: [
+          "Present Perfect = have / has + V3. Связывает прошлое с настоящим.",
+          "since + точка во времени (since 2020); for + период (for three years).",
+          "С yesterday, ago, last year используется только Past Simple."
+        ],
+        examples: [
+          "I have lived here since 2019.",
+          "She has worked in this bank for five years.",
+          "I saw him yesterday. ✓  /  I have seen him yesterday. ✗"
+        ]
+      },
+      vocab: [
+        { w: "achieve", t: "достигать", ex: "She achieved her goal in May." },
+        { w: "improve", t: "улучшать(ся)", ex: "My English has improved a lot this year." },
+        { w: "launch", t: "запускать", ex: "The company has launched a new app." },
+        { w: "research", t: "исследование", ex: "They have done research on sleep for years." },
+        { w: "deadline", t: "срок сдачи", ex: "We have missed the deadline twice." },
+        { w: "recently", t: "недавно", ex: "I have recently started running." }
+      ],
+      tasks: ["tenses"]
+    },
+
+    {
+      id: "b1-conditionals",
+      level: "B1",
+      title: "Условные предложения 1 и 2",
+      theory: {
+        rules: [
+          "First Conditional: if + Present Simple, will + V (реальное будущее).",
+          "Second Conditional: if + Past Simple, would + V (воображаемая ситуация).",
+          "После if не ставим will / would в придаточной части."
+        ],
+        examples: [
+          "If it rains, we will stay at home.",
+          "If I had more time, I would learn Italian.",
+          "If I will see him, I'll tell him. ✗"
+        ]
+      },
+      vocab: [
+        { w: "chance", t: "шанс", ex: "If you apply now, you have a good chance of winning." },
+        { w: "afford", t: "позволить себе", ex: "If I had more money, I could afford a holiday." },
+        { w: "reward", t: "награда", ex: "If you finish early, you will get a reward." },
+        { w: "upgrade", t: "обновить / улучшить", ex: "If the phone breaks, I will upgrade it." },
+        { w: "careful", t: "осторожный", ex: "If you are careful, you won't make mistakes." },
+        { w: "in advance", t: "заранее", ex: "If you book in advance, the ticket is cheaper." }
+      ],
+      tasks: ["conditionals"]
+    }
+    ,
+    {
+      id: "b1-reported-speech",
+      level: "B1",
+      title: "Косвенная речь (Reported Speech)",
+      theory: {
+        rules: [
+          "После глагола в прошедшем времени (said, told) время сдвигается назад: am/is → was, will → would, can → could.",
+          "Say + (that); tell + человек: He told me that… (но не said me).",
+          "Указатели времени меняются: tomorrow → the next day, yesterday → the day before, now → then.",
+          "В косвенном вопросе порядок слов прямой, без did / do: She asked where I lived."
+        ],
+        examples: [
+          "“I am tired.” → She said (that) she was tired.",
+          "“I will call you tomorrow.” → He said he would call me the next day.",
+          "“Where do you live?” → She asked me where I lived.",
+          "She asked me where did I live. ✗"
+        ]
+      },
+      vocab: [
+        { w: "claim", t: "утверждать", ex: "He claimed that he had never met her." },
+        { w: "admit", t: "признавать", ex: "She admitted that she had made a mistake." },
+        { w: "insist on", t: "настаивать на", ex: "The manager insisted on finishing the report." },
+        { w: "suggest", t: "предлагать", ex: "He suggested going to the cinema." },
+        { w: "warn", t: "предупреждать", ex: "They warned us not to travel at night." },
+        { w: "reply", t: "отвечать", ex: "She replied that she would think about it." }
+      ],
+      tasks: ["reported-speech"]
+    },
+    {
+      id: "b1-relative-clauses",
+      level: "B1",
+      title: "Определительные придаточные (who, which, whose, where)",
+      theory: {
+        rules: [
+          "who — люди, which — предметы, that — и то и другое (только в defining-придаточных).",
+          "whose = чей: the woman whose car was stolen.",
+          "where — место, when — время: the café where we met.",
+          "Если who / which / that — дополнение, его можно опустить: the book (that) I bought.",
+          "Non-defining придаточные выделяются запятыми, that в них не используется."
+        ],
+        examples: [
+          "The man who lives next door is a doctor.",
+          "The book (that) I bought yesterday is useful.",
+          "My sister, who lives in Canada, is visiting us.",
+          "The book which I bought it yesterday… ✗"
+        ]
+      },
+      vocab: [
+        { w: "neighbour", t: "сосед", ex: "My neighbour, who is a dentist, has a lovely garden." },
+        { w: "colleague", t: "коллега", ex: "A colleague whose desk is next to mine speaks four languages." },
+        { w: "stolen", t: "украденный", ex: "The car which was stolen has been found." },
+        { w: "designer", t: "дизайнер", ex: "I met a designer who works for a big studio." },
+        { w: "district", t: "район", ex: "This is the district where I grew up." },
+        { w: "useful", t: "полезный", ex: "The app that I use every day is really useful." }
+      ],
+      tasks: ["relative-clauses"]
+    },
+    {
+      id: "b2-inversion",
+      level: "B2",
+      title: "Инверсия после отрицательных наречий",
+      theory: {
+        rules: [
+          "После Never, Rarely, Seldom, Hardly, Not only, Little, Only then в начале предложения вспомогательный глагол идёт перед подлежащим.",
+          "Hardly had + подлежащее + V3 + when…; No sooner had… than…",
+          "Not only + вспомогательный + подлежащее + глагол, but … also…",
+          "Если вспомогательного глагола нет, добавляем do / does / did."
+        ],
+        examples: [
+          "Never have I seen such a beautiful sunset.",
+          "Hardly had we sat down when the phone rang.",
+          "Not only did she pass the exam, but she also got the highest mark.",
+          "Never I have seen… ✗"
+        ]
+      },
+      vocab: [
+        { w: "seldom", t: "редко", ex: "Seldom do we eat out during the week." },
+        { w: "scarcely", t: "едва", ex: "Scarcely had she arrived when the meeting began." },
+        { w: "no sooner", t: "как только", ex: "No sooner had he left than it started to rain." },
+        { w: "sunset", t: "закат", ex: "Never have I seen such a beautiful sunset." },
+        { w: "achievement", t: "достижение", ex: "Rarely does a young player reach such an achievement." },
+        { w: "emphasis", t: "акцент", ex: "Inversion adds emphasis to a formal sentence." }
+      ],
+      tasks: ["inversion"]
+    },
+    {
+      id: "b2-mixed-conditionals",
+      level: "B2",
+      title: "Смешанные условные предложения",
+      theory: {
+        rules: [
+          "Прошлое условие → настоящий результат: If + Past Perfect, would + V. If I had studied medicine, I would be a doctor now.",
+          "Настоящее условие → прошлый результат: If + Past Simple, would have + V3. If I were braver, I would have said no.",
+          "Часть if и главная часть могут относиться к разным временным планам.",
+          "После if не ставим would, would have."
+        ],
+        examples: [
+          "If I had taken the job, I would be living in Berlin now.",
+          "If she were more careful, she wouldn't have lost the keys.",
+          "If I would have known… ✗"
+        ]
+      },
+      vocab: [
+        { w: "regret", t: "сожалеть", ex: "I regret not taking that job." },
+        { w: "opportunity", t: "возможность", ex: "If I had taken the opportunity, my life would be different." },
+        { w: "consequence", t: "последствие", ex: "Every decision has a consequence." },
+        { w: "decision", t: "решение", ex: "If I had made a different decision, I would be abroad now." },
+        { w: "careless", t: "небрежный", ex: "If he weren't so careless, he wouldn't have broken it." },
+        { w: "turn out", t: "оказываться", ex: "Things turned out better than I had expected." }
+      ],
+      tasks: ["mixed-conditionals"]
+    },
+    {
+      id: "b2-articles-advanced",
+      level: "B2",
+      title: "Артикли: тонкие случаи",
+      theory: {
+        rules: [
+          "Нулевой артикль: с общими понятиями во мн. числе и несчитаемыми (Life is short. Music helps me relax).",
+          "the — когда предмет единственный или уже известен: the sun, the report we discussed.",
+          "the + прилагательное = группа людей: the rich, the elderly.",
+          "Названия: the United States, the Alps, the Thames, но Lake Geneva, Mount Everest, France."
+        ],
+        examples: [
+          "I love music, but I did not like the music at the party.",
+          "The elderly need more support.",
+          "She lives in the Netherlands, near the Rhine."
+        ]
+      },
+      vocab: [
+        { w: "elderly", t: "пожилые", ex: "The elderly often need extra help." },
+        { w: "approach", t: "подход", ex: "We need a new approach to the problem." },
+        { w: "society", t: "общество", ex: "Society is changing quickly." },
+        { w: "environment", t: "окружающая среда", ex: "The environment needs protection." },
+        { w: "unemployed", t: "безработный", ex: "The unemployed can get free training." },
+        { w: "in particular", t: "в частности", ex: "I like fruit, apples in particular." }
+      ],
+      tasks: ["articles-advanced"]
+    }
+        ,
+    {
+      id: "b1-passive-voice",
+      level: "B1",
+      title: "Страдательный залог (Passive Voice)",
+      theory: {
+        rules: [
+          "Passive Voice = нужная форма глагола to be + V3 (Past Participle).",
+          "Используется, когда важнее само действие или его результат, а не исполнитель.",
+          "Указать исполнителя можно с помощью предлога by: The book was written by Orwell."
+        ],
+        examples: [
+          "The first modern Olympic Games were held in 1896.",
+          "The road is being repaired this week.",
+          "The results announced yesterday. ✗  /  The results were announced yesterday. ✓"
+        ]
+      },
+      vocab: [
+        { w: "hold an event", t: "проводить мероприятие", ex: "The festival is held every summer." },
+        { w: "announce", t: "объявлять", ex: "The winners were announced yesterday." },
+        { w: "repair", t: "ремонтировать", ex: "Our car is being repaired at the moment." },
+        { w: "deliver", t: "доставлять", ex: "The parcel was delivered this morning." },
+        { w: "invent", t: "изобретать", ex: "The telephone was invented in the 19th century." },
+        { w: "publish", t: "публиковать", ex: "Her first novel was published last year." }
+      ],
+      tasks: ["passive-voice"]
+    },
+    {
+      id: "b1-gerund-infinitive",
+      level: "B1",
+      title: "Герундий и инфинитив (-ing vs to + V)",
+      theory: {
+        rules: [
+          "Герундий (-ing) ставится после enjoy, avoid, mind, suggest, finish и после любых предлогов.",
+          "Инфинитив с to ставится после decide, want, hope, plan, promise, agree.",
+          "В конструкции look forward to слово to — предлог, поэтому дальше идёт глагол с -ing."
+        ],
+        examples: [
+          "Maya enjoys reading novels before bed.",
+          "Leo decided to apply for the course.",
+          "We look forward to meeting your team. ✓  /  look forward to meet ✗"
+        ]
+      },
+      vocab: [
+        { w: "avoid", t: "избегать", ex: "Try to avoid driving during rush hour." },
+        { w: "regret", t: "сожалеть о сделанном", ex: "She regretted not attending the lecture." },
+        { w: "look forward to", t: "ждать с нетерпением", ex: "I look forward to hearing from you." },
+        { w: "suggest", t: "предлагать", ex: "He suggested taking a taxi." },
+        { w: "manage to", t: "суметь, справиться", ex: "We managed to catch the last train." },
+        { w: "pretend", t: "притворяться", ex: "He pretended not to notice the mistake." }
+      ],
+      tasks: ["gerund-infinitive"]
+    },
+    {
+      id: "b1-modal-verbs",
+      level: "B1",
+      title: "Модальные глаголы (must, have to, needn't)",
+      theory: {
+        rules: [
+          "must — строгая обязанность или правило; mustn't — строгий запрет.",
+          "don't have to — отсутствие необходимости (не обязательно, но можно).",
+          "needn't have + V3 — действие совершили, но оно оказалось ненужным."
+        ],
+        examples: [
+          "Visitors must show their ID at reception.",
+          "You don't have to bring food; lunch is provided.",
+          "You needn't have bought milk; there is plenty in the fridge."
+        ]
+      },
+      vocab: [
+        { w: "compulsory", t: "обязательный", ex: "Wearing a helmet is compulsory here." },
+        { w: "optional", t: "необязательный", ex: "Attendance at the lecture is optional." },
+        { w: "prohibit", t: "запрещать", ex: "Smoking is strictly prohibited inside." },
+        { w: "plenty of", t: "много, предостаточно", ex: "There is plenty of time before the flight." },
+        { w: "permission", t: "разрешение", ex: "You must ask for permission before leaving." },
+        { w: "necessary", t: "необходимый", ex: "It wasn't necessary to book a taxi." }
+      ],
+      tasks: ["modal-verbs"]
+    },
+    {
+      id: "b1-articles-prepositions",
+      level: "B1",
+      title: "Базовые артикли и предлоги",
+      theory: {
+        rules: [
+          "Артикль a / an выбирается по первому звуку слова: an architect, an hour, a university.",
+          "После глагола discuss предлог about не ставится: discuss the plan.",
+          "Устойчивые предлоги: arrive at (станция/платформа), interested in, good at."
+        ],
+        examples: [
+          "My cousin is an architect.",
+          "Our train arrives at Platform 4.",
+          "We discussed the new schedule. ✓  /  discussed about ✗"
+        ]
+      },
+      vocab: [
+        { w: "architect", t: "архитектор", ex: "She works as an architect in London." },
+        { w: "schedule", t: "расписание, график", ex: "We discussed the new schedule after lunch." },
+        { w: "platform", t: "платформа", ex: "The train leaves from Platform 4." },
+        { w: "marine life", t: "морская фауна и флора", ex: "Ella is interested in learning about marine life." },
+        { w: "receipt", t: "чек, квитанция", ex: "Keep your receipt in case you need a refund." },
+        { w: "colleague", t: "коллега", ex: "I discussed the issue with a colleague." }
+      ],
+      tasks: ["articles-prepositions"]
+    }
+  ];
+})();
+</file>
+
 <file path="practice-content.js">
 (function () {
   "use strict";
@@ -4722,378 +4828,6 @@ window.SUPABASE_ANON_KEY = "sb_publishable_cuASeaZ24MNoGpp3IdnnEA_exLbcvAy";
       ])
     ]
   }); 
-})();
-</file>
-
-<file path="supabase-store.js">
-(function () {
-  "use strict";
-
-  const store = {
-    client: null,
-    session: null,
-    user: null,
-    tables: ["flashcards", "notes", "errors"],
-    eventTables: ["practice_attempts", "srs_events", "lab_entries"],
-
-    init() {
-      if (this.client) return true;
-
-      if (!window.supabase?.createClient) {
-        throw new Error("Supabase JS library is not loaded.");
-      }
-      if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
-        throw new Error("Supabase configuration is missing.");
-      }
-
-      this.client = window.supabase.createClient(
-        window.SUPABASE_URL,
-        window.SUPABASE_ANON_KEY,
-        {
-          auth: {
-            persistSession: true,
-            autoRefreshToken: true,
-            detectSessionInUrl: true
-          }
-        }
-      );
-
-      // Cache the session in memory. Every operation below reads this cache
-      // instead of calling auth.getUser() (which is a network request).
-      this.client.auth.onAuthStateChange((_event, session) => {
-        this.session = session || null;
-        this.user = session?.user || null;
-      });
-
-      return true;
-    },
-
-    getClient() {
-      if (!this.client) {
-        throw new Error("Supabase client is not initialized.");
-      }
-      return this.client;
-    },
-
-    isSessionFresh(session) {
-      if (!session) return false;
-      const expiresAt = Number(session.expires_at);
-      if (!Number.isFinite(expiresAt) || expiresAt <= 0) return true;
-      return expiresAt * 1000 > Date.now() + 5000;
-    },
-
-    async getSession() {
-      if (this.session && this.isSessionFresh(this.session)) {
-        return this.session;
-      }
-
-      const { data, error } = await this.getClient().auth.getSession();
-      if (error) throw error;
-
-      this.session = data.session || null;
-      this.user = this.session?.user || null;
-      return this.session;
-    },
-
-    // Kept for backwards compatibility. No network: returns the cached user.
-    async getUser() {
-      const session = await this.getSession();
-      return session?.user || null;
-    },
-
-    async requireUserId() {
-      if (this.user?.id) return this.user.id;
-      const session = await this.getSession();
-      const id = session?.user?.id;
-      if (!id) throw new Error("You must be signed in.");
-      return id;
-    },
-
-    async signUp(email, password) {
-      const { data, error } = await this.getClient().auth.signUp({ email, password });
-      if (error) throw error;
-      if (data?.session) {
-        this.session = data.session;
-        this.user = data.session.user || null;
-      }
-      return data;
-    },
-
-    async signIn(email, password) {
-      const { data, error } = await this.getClient().auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      if (data?.session) {
-        this.session = data.session;
-        this.user = data.session.user || null;
-      }
-      return data;
-    },
-
-    async signOut() {
-      const { error } = await this.getClient().auth.signOut();
-      if (error) throw error;
-      this.session = null;
-      this.user = null;
-    },
-
-    onAuthStateChange(callback) {
-      const { data } = this.getClient().auth.onAuthStateChange(callback);
-      return data.subscription;
-    },
-
-    eventTimestamp(record) {
-      const raw = record && (record.ts != null ? record.ts : record.timestamp);
-      let ms = NaN;
-
-      if (typeof raw === "number") ms = raw;
-      else if (typeof raw === "string") ms = Date.parse(raw);
-
-      if (!Number.isFinite(ms) && record && typeof record.day === "string") {
-        ms = Date.parse(record.day + "T12:00:00.000Z");
-      }
-
-      return new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString();
-    },
-
-    async getRecords(table, options = {}) {
-      this.checkTable(table);
-
-      const isEvent = this.eventTables.includes(table);
-      const pageSize = 500;
-      const records = [];
-      const seenIds = new Set();
-      let expectedCount = null;
-      let offset = 0;
-
-      while (true) {
-        let query = this.getClient()
-          .from(table)
-          .select("id, legacy_id, data, created_at, updated_at, deleted_at", { count: isEvent ? null : "exact" });
-
-        if (options && options.since) {
-          // updated_at, not created_at: a tombstone changes an existing row.
-          query = query.gte("updated_at", options.since);
-        }
-
-        const { data, error, count } = await query
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(offset, offset + pageSize - 1);
-
-        if (error) throw error;
-        if (!Array.isArray(data)) {
-          throw new Error("Supabase returned an incomplete record list for " + table + ".");
-        }
-
-        if (!isEvent) {
-          if (!Number.isInteger(count) || count < 0 || (expectedCount !== null && count !== expectedCount)) {
-            throw new Error("Supabase record count changed or is unavailable for " + table + ".");
-          }
-          expectedCount = count;
-          if (offset >= expectedCount) break;
-          if (data.length === 0 || data.length > expectedCount - offset) {
-            throw new Error("Supabase returned an incomplete record page for " + table + ".");
-          }
-        } else if (data.length === 0) {
-          break;
-        }
-
-        for (const row of data) {
-          if (!row || row.id == null || seenIds.has(String(row.id))) {
-            throw new Error("Supabase returned an invalid or duplicate record page for " + table + ".");
-          }
-          seenIds.add(String(row.id));
-          records.push(row);
-        }
-
-        offset += data.length;
-
-        if (!isEvent) {
-          if (records.length === expectedCount) break;
-        } else if (data.length < pageSize) {
-          break;
-        }
-      }
-
-      return records;
-    },
-
-    async saveRecords(table, records) {
-      this.checkTable(table);
-
-      if (!Array.isArray(records) || records.length === 0) return [];
-
-      const userId = await this.requireUserId();
-      const isEvent = this.eventTables.includes(table);
-      const CHUNK = 200;
-      const saved = [];
-
-      for (let i = 0; i < records.length; i += CHUNK) {
-        const rows = records.slice(i, i + CHUNK).map(record => {
-          if (!record || record.id == null || String(record.id) === "") {
-            throw new Error("Every record must have an ID.");
-          }
-
-          const row = {
-            user_id: userId,
-            legacy_id: String(record.id),
-            data: record
-          };
-
-          if (isEvent) row.event_ts = this.eventTimestamp(record);
-          return row;
-        });
-
-        const upsertOptions = { onConflict: "user_id,legacy_id" };
-        // Events are immutable: a second push of the same legacy_id is a no-op.
-        if (isEvent) upsertOptions.ignoreDuplicates = true;
-
-        const { data, error } = await this.getClient()
-          .from(table)
-          .upsert(rows, upsertOptions)
-          .select();
-
-        if (error) throw error;
-        if (Array.isArray(data)) saved.push(...data);
-      }
-
-      return saved;
-    },
-
-    // Kept as an alias for call sites that want to be explicit about events.
-    async saveEvents(table, events) {
-      if (!this.eventTables.includes(table)) {
-        throw new Error("Not an event table: " + table);
-      }
-      return this.saveRecords(table, events);
-    },
-
-    async saveRecord(table, legacyId, record) {
-      this.checkTable(table);
-
-      if (!legacyId) {
-        throw new Error("Record legacy ID is required.");
-      }
-
-      const userId = await this.requireUserId();
-      const isEvent = this.eventTables.includes(table);
-      const row = {
-        user_id: userId,
-        legacy_id: String(legacyId),
-        data: record
-      };
-
-      if (isEvent) row.event_ts = this.eventTimestamp(record);
-
-      const { data, error } = await this.getClient()
-        .from(table)
-        .upsert(row, { onConflict: "user_id,legacy_id" })
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data;
-    },
-
-    // Soft delete: writes a tombstone row instead of removing rows that other
-    // devices may still have and might overwrite. Accepts [{ id, deletedAt }].
-    async markDeleted(table, tombstones) {
-      this.checkTable(table);
-
-      const list = (Array.isArray(tombstones) ? tombstones : [])
-        .map(item => typeof item === "string"
-          ? { id: item, deletedAt: Date.now() }
-          : item)
-        .filter(item => item && item.id != null && String(item.id) !== "");
-
-      if (!list.length) return [];
-
-      const userId = await this.requireUserId();
-      const isEvent = this.eventTables.includes(table);
-
-      const rows = list.map(item => {
-        const deletedAt = new Date(Number(item.deletedAt) || Date.now()).toISOString();
-        const data = item.data && typeof item.data === "object" && item.data.id != null
-          ? item.data
-          : { id: String(item.id), deleted: true };
-
-        const row = {
-          user_id: userId,
-          legacy_id: String(item.id),
-          data,
-          deleted_at: deletedAt
-        };
-
-        if (isEvent) row.event_ts = this.eventTimestamp(data);
-        return row;
-      });
-
-      const { data, error } = await this.getClient()
-        .from(table)
-        .upsert(rows, { onConflict: "user_id,legacy_id" })
-        .select();
-
-      if (error) throw error;
-      return data || [];
-    },
-
-    // Backwards-compatible hard delete for single records. Does not delete
-    // "missing" collections anymore — use markDeleted() for that.
-    async deleteRecord(table, legacyId) {
-      this.checkTable(table);
-
-      const userId = await this.requireUserId();
-      const { error } = await this.getClient()
-        .from(table)
-        .delete()
-        .eq("user_id", userId)
-        .eq("legacy_id", String(legacyId));
-
-      if (error) throw error;
-    },
-
-    async getSettings() {
-      const userId = await this.requireUserId();
-
-      const { data, error } = await this.getClient()
-        .from("user_settings")
-        .select("data")
-        .eq("user_id", userId)
-        .maybeSingle();
-
-      if (error) throw error;
-      return data?.data ?? null;
-    },
-
-    async saveSettings(settings) {
-      const userId = await this.requireUserId();
-
-      const { data, error } = await this.getClient()
-        .from("user_settings")
-        .upsert(
-          {
-            user_id: userId,
-            data: settings
-          },
-          {
-            onConflict: "user_id"
-          }
-        )
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data;
-    },
-
-    checkTable(table) {
-      if (!this.tables.includes(table) && !this.eventTables.includes(table)) {
-        throw new Error("Unknown table: " + table);
-      }
-    }
-  };
-
-  window.supabaseStore = store;
 })();
 </file>
 
@@ -6186,6 +5920,383 @@ const button = event.target.closest("[data-pe-action]");
 })();
 </file>
 
+<file path="supabase-store.js">
+(function () {
+  "use strict";
+
+  const store = {
+    client: null,
+    session: null,
+    user: null,
+    tables: ["flashcards", "notes", "errors"],
+    eventTables: ["practice_attempts", "srs_events", "lab_entries"],
+
+    init() {
+      if (this.client) return true;
+
+      if (!window.supabase?.createClient) {
+        throw new Error("Supabase JS library is not loaded.");
+      }
+      if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
+        throw new Error("Supabase configuration is missing.");
+      }
+
+      this.client = window.supabase.createClient(
+        window.SUPABASE_URL,
+        window.SUPABASE_ANON_KEY,
+        {
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true
+          }
+        }
+      );
+
+      // Cache the session in memory. Every operation below reads this cache
+      // instead of calling auth.getUser() (which is a network request).
+      this.client.auth.onAuthStateChange((_event, session) => {
+        this.session = session || null;
+        this.user = session?.user || null;
+      });
+
+      return true;
+    },
+
+    getClient() {
+      if (!this.client) {
+        throw new Error("Supabase client is not initialized.");
+      }
+      return this.client;
+    },
+
+    isSessionFresh(session) {
+      if (!session) return false;
+      const expiresAt = Number(session.expires_at);
+      if (!Number.isFinite(expiresAt) || expiresAt <= 0) return true;
+      return expiresAt * 1000 > Date.now() + 5000;
+    },
+
+    async getSession() {
+      if (this.session && this.isSessionFresh(this.session)) {
+        return this.session;
+      }
+
+      const { data, error } = await this.getClient().auth.getSession();
+      if (error) throw error;
+
+      this.session = data.session || null;
+      this.user = this.session?.user || null;
+      return this.session;
+    },
+
+    // Kept for backwards compatibility. No network: returns the cached user.
+    async getUser() {
+      const session = await this.getSession();
+      return session?.user || null;
+    },
+
+    async requireUserId() {
+      if (this.user?.id) return this.user.id;
+      const session = await this.getSession();
+      const id = session?.user?.id;
+      if (!id) throw new Error("You must be signed in.");
+      return id;
+    },
+
+    async signUp(email, password) {
+      const { data, error } = await this.getClient().auth.signUp({ email, password });
+      if (error) throw error;
+      if (data?.session) {
+        this.session = data.session;
+        this.user = data.session.user || null;
+      }
+      return data;
+    },
+
+    async signIn(email, password) {
+      const { data, error } = await this.getClient().auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      if (data?.session) {
+        this.session = data.session;
+        this.user = data.session.user || null;
+      }
+      return data;
+    },
+
+    async signOut() {
+      const { error } = await this.getClient().auth.signOut();
+      if (error) throw error;
+      this.session = null;
+      this.user = null;
+    },
+
+    onAuthStateChange(callback) {
+      const { data } = this.getClient().auth.onAuthStateChange(callback);
+      return data.subscription;
+    },
+
+    eventTimestamp(record) {
+      const raw = record && (record.ts != null ? record.ts : record.timestamp);
+      let ms = NaN;
+
+      if (typeof raw === "number") ms = raw;
+      else if (typeof raw === "string") ms = Date.parse(raw);
+
+      if (!Number.isFinite(ms) && record && typeof record.day === "string") {
+        ms = Date.parse(record.day + "T12:00:00.000Z");
+      }
+
+      return new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString();
+    },
+
+        async getRecords(table, options = {}) {
+      this.checkTable(table);
+
+      const isEvent = this.eventTables.includes(table);
+      const pageSize = 500;
+      const records = [];
+      const seenIds = new Set();
+      let expectedCount = null;
+      let offset = 0;
+
+      while (true) {
+        let query = this.getClient()
+          .from(table)
+          .select("id, legacy_id, data, created_at, updated_at, deleted_at", { count: isEvent ? null : "exact" });
+
+        if (options && options.since) {
+          // updated_at, not created_at: a tombstone changes an existing row.
+          query = query
+            .gte("updated_at", options.since)
+            .order("updated_at", { ascending: true })
+            .order("id", { ascending: true });
+        } else {
+          query = query
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true });
+        }
+
+        const { data, error, count } = await query.range(offset, offset + pageSize - 1);
+
+        if (error) throw error;
+        if (!Array.isArray(data)) {
+          throw new Error("Supabase returned an incomplete record list for " + table + ".");
+        }
+
+        if (!isEvent) {
+          if (!Number.isInteger(count) || count < 0 || (expectedCount !== null && count !== expectedCount)) {
+            throw new Error("Supabase record count changed or is unavailable for " + table + ".");
+          }
+          expectedCount = count;
+          if (offset >= expectedCount) break;
+          if (data.length === 0 || data.length > expectedCount - offset) {
+            throw new Error("Supabase returned an incomplete record page for " + table + ".");
+          }
+        } else if (data.length === 0) {
+          break;
+        }
+
+        for (const row of data) {
+          if (!row || row.id == null || seenIds.has(String(row.id))) {
+            throw new Error("Supabase returned an invalid or duplicate record page for " + table + ".");
+          }
+          seenIds.add(String(row.id));
+          records.push(row);
+        }
+
+        offset += data.length;
+
+        if (!isEvent) {
+          if (records.length === expectedCount) break;
+        } else if (data.length < pageSize) {
+          break;
+        }
+      }
+
+      return records;
+    },
+
+
+    async saveRecords(table, records) {
+      this.checkTable(table);
+
+      if (!Array.isArray(records) || records.length === 0) return [];
+
+      const userId = await this.requireUserId();
+      const isEvent = this.eventTables.includes(table);
+      const CHUNK = 200;
+      const saved = [];
+
+      for (let i = 0; i < records.length; i += CHUNK) {
+        const rows = records.slice(i, i + CHUNK).map(record => {
+          if (!record || record.id == null || String(record.id) === "") {
+            throw new Error("Every record must have an ID.");
+          }
+
+          const row = {
+            user_id: userId,
+            legacy_id: String(record.id),
+            data: record
+          };
+
+          if (isEvent) row.event_ts = this.eventTimestamp(record);
+          return row;
+        });
+
+        const upsertOptions = { onConflict: "user_id,legacy_id" };
+        // Events are immutable: a second push of the same legacy_id is a no-op.
+        if (isEvent) upsertOptions.ignoreDuplicates = true;
+
+        const { data, error } = await this.getClient()
+          .from(table)
+          .upsert(rows, upsertOptions)
+          .select();
+
+        if (error) throw error;
+        if (Array.isArray(data)) saved.push(...data);
+      }
+
+      return saved;
+    },
+
+    // Kept as an alias for call sites that want to be explicit about events.
+    async saveEvents(table, events) {
+      if (!this.eventTables.includes(table)) {
+        throw new Error("Not an event table: " + table);
+      }
+      return this.saveRecords(table, events);
+    },
+
+    async saveRecord(table, legacyId, record) {
+      this.checkTable(table);
+
+      if (!legacyId) {
+        throw new Error("Record legacy ID is required.");
+      }
+
+      const userId = await this.requireUserId();
+      const isEvent = this.eventTables.includes(table);
+      const row = {
+        user_id: userId,
+        legacy_id: String(legacyId),
+        data: record
+      };
+
+      if (isEvent) row.event_ts = this.eventTimestamp(record);
+
+      const { data, error } = await this.getClient()
+        .from(table)
+        .upsert(row, { onConflict: "user_id,legacy_id" })
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+
+    // Soft delete: writes a tombstone row instead of removing rows that other
+    // devices may still have and might overwrite. Accepts [{ id, deletedAt }].
+    async markDeleted(table, tombstones) {
+      this.checkTable(table);
+
+      const list = (Array.isArray(tombstones) ? tombstones : [])
+        .map(item => typeof item === "string"
+          ? { id: item, deletedAt: Date.now() }
+          : item)
+        .filter(item => item && item.id != null && String(item.id) !== "");
+
+      if (!list.length) return [];
+
+      const userId = await this.requireUserId();
+      const isEvent = this.eventTables.includes(table);
+
+      const rows = list.map(item => {
+        const deletedAt = new Date(Number(item.deletedAt) || Date.now()).toISOString();
+        const data = item.data && typeof item.data === "object" && item.data.id != null
+          ? item.data
+          : { id: String(item.id), deleted: true };
+
+        const row = {
+          user_id: userId,
+          legacy_id: String(item.id),
+          data,
+          deleted_at: deletedAt
+        };
+
+        if (isEvent) row.event_ts = this.eventTimestamp(data);
+        return row;
+      });
+
+      const { data, error } = await this.getClient()
+        .from(table)
+        .upsert(rows, { onConflict: "user_id,legacy_id" })
+        .select();
+
+      if (error) throw error;
+      return data || [];
+    },
+
+    // Backwards-compatible hard delete for single records. Does not delete
+    // "missing" collections anymore — use markDeleted() for that.
+    async deleteRecord(table, legacyId) {
+      this.checkTable(table);
+
+      const userId = await this.requireUserId();
+      const { error } = await this.getClient()
+        .from(table)
+        .delete()
+        .eq("user_id", userId)
+        .eq("legacy_id", String(legacyId));
+
+      if (error) throw error;
+    },
+
+    async getSettings() {
+      const userId = await this.requireUserId();
+
+      const { data, error } = await this.getClient()
+        .from("user_settings")
+        .select("data")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (error) throw error;
+      return data?.data ?? null;
+    },
+
+    async saveSettings(settings) {
+      const userId = await this.requireUserId();
+
+      const { data, error } = await this.getClient()
+        .from("user_settings")
+        .upsert(
+          {
+            user_id: userId,
+            data: settings
+          },
+          {
+            onConflict: "user_id"
+          }
+        )
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+
+    checkTable(table) {
+      if (!this.tables.includes(table) && !this.eventTables.includes(table)) {
+        throw new Error("Unknown table: " + table);
+      }
+    }
+  };
+
+  window.supabaseStore = store;
+})();
+</file>
+
 <file path="index.html">
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
@@ -6803,7 +6914,6 @@ async function syncToCloud() {
   }
 
   cloudSyncRunning = true;
-  cloudDirty = false;
 
   try {
     const store = window.supabaseStore;
@@ -6827,6 +6937,7 @@ async function syncToCloud() {
       S.sync.settingsHash = settingsHash;
     }
 
+    cloudDirty = false;
     saveLocalState();
     cloudSyncError = false;
   } catch (error) {
@@ -7580,10 +7691,23 @@ async function importBackup(file){
   }
   if(!confirm("Заменить текущие данные данными из копии? Сначала будет скачана копия текущих данных."))return;
   downloadFile(`english-b2-before-import-${dayKey()}.json`,"application/json",JSON.stringify(buildBackup(),null,2));
-  S={...S,...incoming,pendingDeletes:emptyPendingDeletes()};
+   if(!confirm("Заменить текущие данные данными из копии? Сначала будет скачана копия текущих данных."))return;
+  downloadFile(`english-b2-before-import-${dayKey()}.json`,"application/json",JSON.stringify(buildBackup(),null,2));
+  S={
+    ...S,
+    ...incoming,
+    pendingDeletes:emptyPendingDeletes(),
+    sync:window.SyncStage1?SyncStage1.normalizeSyncState(null):{}
+  };
   migrateAppSrsState();
   try{if(parsed.data["eng-wall"])localStorage.setItem("eng-wall",parsed.data["eng-wall"])}catch(e){}
-  save();
+  saveLocalState();
+  if(activeUser){
+    cloudSyncReady=false;
+    cloudSnapshotReady=false;
+    location.reload();
+    return;
+  }
   theme();
   show();
   const msg=`Импорт выполнен: карточек ${S.cards.length}, заметок ${S.notes.length}, ошибок ${S.errors.length}.`;
