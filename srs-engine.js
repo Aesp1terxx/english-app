@@ -181,9 +181,11 @@ function gradeCard(card,rating){
   }
   save();
 }
+let lastFlipped="";
 function reviewCardMarkup(card,actionName,flipped,progress){
+  lastFlipped=flipped?String(card.id):lastFlipped===String(card.id)&&flipped===false?lastFlipped:"";
   const action=actionName==="card"?"data-card-action":"data-review-action";
-  return`<div class="row"><span class="m">${esc(progress.label)}</span><span class="pill">${esc(cardStatus(card))}</span></div><div class="bar" role="progressbar" aria-label="Прогресс повторения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percent}"><i style="width:${progress.percent}%"></i></div><button class="flashcard-face review-card" ${action}="flip" aria-label="Открыть ответ"><small>${flipped?"Ответ · выбери оценку":"Вопрос · попробуй вспомнить"}</small>${esc(flipped?(card.b||"Без ответа"):(card.f||"Без вопроса"))}</button>${flipped?`<div class="review-ratings">${SRS_RATINGS.map((rating,index)=>`<button class="${index===0?"s":index===2?"p":""}" ${action}="rate" data-rating="${rating}">${rating==="again"?"Again":rating==="hard"?"Hard":rating==="good"?"Good":"Easy"}<small>${rating==="again"?"Не помню":rating==="hard"?"Сложно":rating==="good"?"Нормально":"Легко"}</small></button>`).join("")}</div>`:""}
+  return`<div class="row"><span class="m">${esc(progress.label)}</span><span class="pill">${esc(cardStatus(card))}</span></div><div class="bar" role="progressbar" aria-label="Прогресс повторения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress.percent}"><i style="width:${progress.percent}%"></i></div><button class="flashcard-face review-card flip ${flipped?"is-flipped":lastFlipped===String(card.id)?"to-front":""}" ${action}="flip" aria-label="${flipped?"Скрыть ответ":"Открыть ответ"}"><span class="fi"><span class="ff" aria-hidden="${flipped}"><small>Вопрос · попробуй вспомнить</small>${esc(card.f||"Без вопроса")}</span><span class="fb" aria-hidden="${!flipped}"><small>Ответ · выбери оценку</small>${esc(card.b||"Без ответа")}</span></span></button>${flipped?`<div class="review-ratings">${SRS_RATINGS.map((rating,index)=>`<button class="${index===0?"s":index===2?"p":""}" ${action}="rate" data-rating="${rating}">${rating==="again"?"Again":rating==="hard"?"Hard":rating==="good"?"Good":"Easy"}<small>${rating==="again"?"Не помню":rating==="hard"?"Сложно":rating==="good"?"Нормально":"Легко"}</small></button>`).join("")}</div>`:""}
   <div class="m">Интервал: ${Number(card.ivl)||0} дн. · Повторений: ${Number(card.reps)||0} · Ошибок: ${Number(card.lapses)||0}</div>`;
 }
 function vReview(){
@@ -267,4 +269,33 @@ function vCards(){
   $("#cards-content").onclick=handleCardsAction;renderCardsContent();
 }
 window.SrsEngine = Object.freeze({ SRS_DAY_MS, SRS_RATINGS, SRS_DEFAULTS, dayKey, uniqueIds, normalizeSrsInterval, calculateSrsInterval, normalizeSrsState, mergeSrsState, migrateCardSrs, cardsUi, reviewUi, cardTextKey, newCardId, hasCard, addCard, dueCards, dailyNewCards, reviewCounts, reviewStats, createReviewSession, ensureReviewSession, reviewSessionEntries, gradeCard, reviewCardMarkup, vReview, handleDailyReviewAction, cardIsDue, cardStatus, filteredCardEntries, refreshCardsDeck, renderCardsContent, handleCardsAction, vCards });
+})();
+
+// Свайпы по карточке на тач-экранах: влево = Again, вправо = Good. Только после открытия ответа.
+(() => {
+  if (typeof document === "undefined") return;
+  let start = null, swiped = false;
+  const reset = () => { start?.card.classList.remove("swipe-left", "swipe-right"); start = null; };
+  document.addEventListener("pointerdown", e => {
+    swiped = false;
+    const card = e.pointerType === "touch" && e.target.closest(".review-card.is-flipped");
+    start = card ? { card, x: e.clientX, y: e.clientY } : null;
+  });
+  document.addEventListener("pointermove", e => {
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    start.card.classList.toggle("swipe-left", dx < -70);
+    start.card.classList.toggle("swipe-right", dx > 70);
+  });
+  document.addEventListener("pointerup", e => {
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    reset();
+    if (Math.abs(dx) <= 70 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    document.querySelector(`[data-rating="${dx < 0 ? "again" : "good"}"]`)?.click();
+    swiped = true;
+  });
+  document.addEventListener("pointercancel", reset);
+  // Гасим клик, который браузер может прислать после жеста.
+  document.addEventListener("click", e => { if (swiped && e.isTrusted) { swiped = false; e.stopPropagation(); e.preventDefault(); } }, true);
 })();

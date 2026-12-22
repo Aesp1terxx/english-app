@@ -758,7 +758,7 @@
     const record = result.record;
     const note = gradeNoteText(record.gradeNote);
     return `<section class="pe-feedback ${result.correct ? "pe-feedback-correct" : "pe-feedback-incorrect"}" role="status" aria-live="polite">
-      <h3>${result.correct ? "Correct!" : "Not quite"}</h3>
+      <h3>${escapeHtml(result.voice || (result.voice = window.CRXVoice ? window.CRXVoice.say(result.correct ? "right" : "wrong") : result.correct ? "Correct!" : "Not quite"))}</h3>
       ${note ? `<p class="m">${escapeHtml(note)}</p>` : ""}
       <p><b>Правильный ответ:</b> ${escapeHtml(record.correctAnswer)}</p>
       <p><b>Объяснение:</b> ${escapeHtml(record.explanation)}</p>

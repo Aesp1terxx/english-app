@@ -591,6 +591,46 @@
       return "ok";
     });
 
+    await checkAsync("SR", "контент A0–A1", () => {
+      const { lessons, cards, topics } = SRContent;
+      need(lessons.length === 6 && cards.length === 25 && topics.length === 3, "неполный набор");
+      need(new Set(cards.map(c => c.id)).size === 25 && cards.every(c => c.lang === "sr" && c.f && c.b), "ошибка в карточках");
+      need(topics.every(t => t.items.every(q => q.options.includes(q.answer) && new Set(q.options).size === q.options.length)), "ошибка в вариантах");
+      const s = { activeLang: "sr", cards: [] };
+      need(SRContent.seed(s) && !SRContent.seed(s) && s.cards.length === 25, "карточки должны добавляться один раз");
+      return "ok";
+    });
+
+    await checkAsync("Навигация", "Hub-экраны", () => {
+      ["learn", "practice"].forEach(section => {
+        const box = document.createElement("div");
+        box.innerHTML = CRXHub.html(section);
+        need(box.querySelectorAll(".hub-card[data-subview]").length > 1, "пустой Hub: " + section);
+      });
+      return "ok";
+    });
+
+    await checkAsync("Профиль", "серия с заморозкой", () => {
+      const now = new Date("2026-12-18T12:00:00"); // пятница
+      const run = days => CRXProfile.streak(days.map(d => "2026-12-" + d), now);
+      need(run(["16", "17", "18"]).count === 3, "подряд идущие дни");
+      const one = run(["15", "17", "18"]);
+      need(one.count === 3 && !one.freeze, "один пропуск должен замораживаться");
+      need(run(["14", "17", "18"]).count === 2, "два пропуска за неделю рвут серию");
+      need(run(["16", "17"]).count === 2, "сегодняшний день ещё не пропуск");
+      need(run([]).count === 0, "пустая история");
+      return "ok";
+    });
+
+    await checkAsync("Профиль", "бейджи по прогрессу", () => {
+      const open = s => CRXProfile.badges(s).filter(b => b.done).map(b => b.id);
+      need(open({ cards: [] }).length === 0, "у нового пользователя не должно быть бейджей");
+      const attempts = Array.from({ length: 10 }, (_, i) => ({ correct: true, timestamp: new Date(2026, 11, 18, 1, i).toISOString() }));
+      const got = open({ cards: [], practice: { attempts } });
+      need(["first", "sniper", "night"].every(id => got.includes(id)), "не открылись: " + got.join(", "));
+      return "ok";
+    });
+
     await checkAsync("Мультиязычность", "разделение по lang и совместимость", async () => {
       const s = { cards: [{ id: "a" }, { id: "b", lang: "sr" }], notes: [], errors: [], daily: {} };
       LangStore.split(s);

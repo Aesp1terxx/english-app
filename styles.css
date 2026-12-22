@@ -106,7 +106,7 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{font-weight:600}
 .hotkeys-hint{font-size:12px}
 #bottom-nav{display:none}
 @media(max-width:767px){
-#sidebar,#drawer-shade,#menu-toggle{display:none!important}
+
 .app-main{margin-left:0!important;padding:12px 12px calc(96px + env(safe-area-inset-bottom,0px))!important}
 #bottom-nav{display:flex;position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:25;gap:2px;justify-content:space-between;padding:4px;overflow-x:auto;background:color-mix(in srgb,var(--card) calc(var(--op)*100%),transparent);backdrop-filter:blur(var(--bl,0px));-webkit-backdrop-filter:blur(var(--bl,0px));border:1px solid var(--line);border-radius:22px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
 #bottom-nav button{flex:1 0 auto;min-width:50px;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px 2px;border:0;border-radius:16px;background:transparent;font-size:11px;line-height:1.1}
@@ -189,3 +189,50 @@ button.p,#nav button.on,#bottom-nav button.on{background:var(--acc);color:var(--
 #onboarding{position:fixed;inset:0;z-index:90;overflow:auto;display:grid;padding:16px;background:var(--bg)}
 .ob{margin:auto;width:min(420px,100%);display:grid;gap:10px}
 @media(max-width:767px){.bento{grid-template-columns:minmax(0,1fr)}}
+
+/* Stage 4.3: 3D-карточки и профиль */
+.review-card.flip{perspective:1000px;padding:0;border:0;background:none;touch-action:pan-y;display:block}
+.fi{display:grid;transform-style:preserve-3d;min-height:220px}
+.ff,.fb{grid-area:1/1;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;flex-direction:column;justify-content:center;padding:24px;border:1px solid var(--line);border-radius:22px;background:var(--card);white-space:pre-wrap}
+.fb{transform:rotateY(180deg);border-color:var(--acc)}
+.is-flipped .fi{transform:rotateY(180deg);animation:flip .55s}
+.to-front .fi{animation:unflip .55s}
+@keyframes flip{from{transform:rotateY(0)}to{transform:rotateY(180deg)}}
+@keyframes unflip{from{transform:rotateY(180deg)}to{transform:rotateY(0)}}
+.swipe-left .fb{box-shadow:inset 14px 0 0 #ff6b6b}
+.swipe-right .fb{box-shadow:inset -14px 0 0 #4ade80}
+@media(prefers-reduced-motion:reduce){.fi{animation:none!important}}
+.pf{text-align:center}
+.pf-banner{height:140px;border-radius:14px;overflow:hidden;background:linear-gradient(115deg,var(--acc2),var(--bg) 55%,var(--acc))}
+.pf img{width:100%;height:100%;object-fit:cover;display:block}
+.pf-ava{width:96px;height:96px;margin:-48px auto 10px;position:relative;border-radius:28px;overflow:hidden;display:grid;place-items:center;background:var(--card);border:2px solid var(--acc);font:700 34px "Space Grotesk",sans-serif}
+.pf .row{justify-content:center}
+.pf-file{display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:999px;cursor:pointer;position:relative}
+.pf-file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.pf-file:focus-within{outline:3px solid var(--acc)}
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.badge{display:grid;gap:4px;text-align:center;padding:14px 8px;border:1px solid var(--line);border-radius:16px;color:var(--mute)}
+.badge b{font-size:24px}
+.badge.on{color:var(--ink);border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,transparent)}
+
+/* Stage 4.3B: три слоя, hub, сворачиваемое меню */
+body{background-image:radial-gradient(900px 500px at 85% -10%,color-mix(in srgb,var(--acc2) 18%,transparent),transparent),radial-gradient(700px 500px at 0 100%,color-mix(in srgb,var(--acc) 10%,transparent),transparent);background-attachment:fixed}
+#v{background:color-mix(in srgb,#000 14%,transparent);border-radius:26px;padding:10px}
+:root[data-pal=paper] #v{background:rgba(0,0,0,.035)}
+.c,.hub-card{border-top-color:rgba(255,255,255,.22);box-shadow:0 12px 30px rgba(0,0,0,.24)}
+.hub{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:12px}
+.hub-card{display:grid;gap:6px;align-content:start;text-align:left;min-height:132px;padding:18px;border-radius:20px;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(var(--bl,14px))}
+.hub-card i{font-style:normal;font-size:24px;color:var(--acc)}
+#menu-toggle{display:inline-grid;place-items:center;width:48px;flex:0 0 auto}
+@media(min-width:768px){
+ .side-mini #sidebar{width:72px;padding:16px 8px}
+ .side-mini .app-main{margin-left:72px}
+ .side-mini .sidebar-footer,.side-mini #sidebar .brand,.side-mini #nav button span:not(.nav-icon){display:none}
+ .side-mini #nav button{justify-content:center;padding:0}
+}
+@media(max-width:767px){
+ #sidebar{display:flex;z-index:40;visibility:hidden;overflow-y:auto;transition:transform .2s,visibility .2s;background:var(--card);padding-top:calc(20px + env(safe-area-inset-top,0px))}
+ .menu-open #sidebar{visibility:visible}
+ #drawer-shade{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.55)}
+ .menu-open #drawer-shade{display:block}
+}

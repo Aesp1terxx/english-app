@@ -37,6 +37,7 @@ const end=()=>{s.classList.add("out");setTimeout(()=>s.remove(),350)};setTimeout
   </div>
 </div>
 <div id="app-shell">
+<div id="drawer-shade"></div>
 <aside id="sidebar" aria-label="Основная навигация">
   <div class="brand"><span class="brand-mark" aria-hidden="true">CR//X</span></div>
   <nav id="nav" aria-label="Основные разделы"></nav>
@@ -44,6 +45,7 @@ const end=()=>{s.classList.add("out");setTimeout(()=>s.remove(),350)};setTimeout
 </aside>
 <div class="app-main">
   <header class="app-topbar">
+    <button type="button" id="menu-toggle" aria-label="Меню" aria-controls="sidebar" aria-expanded="false">☰</button>
     <div class="app-topbar-copy"><h1 id="section-title">Dashboard</h1><p id="section-description"></p></div><select id="lang-switch" aria-label="Язык и уровень"></select>
     <button id="gear" class="icon-button" aria-label="Настройки и оформление">⚙</button>
   </header>
@@ -82,6 +84,8 @@ const end=()=>{s.classList.add("out");setTimeout(()=>s.remove(),350)};setTimeout
 <script src="labs-content.js"></script>
 <script src="labs-engine.js"></script>
 <script src="lang.js"></script>
+<script src="profile.js"></script>
+<script src="sr-content.js"></script>
 <script src="sync-stage1.js"></script>
 <script src="self-test.js"></script>
 <script type="module" src="onboarding.js"></script>
@@ -96,8 +100,9 @@ new MutationObserver(draw).observe(root,{childList:true,subtree:true});draw()})(
 const { SW, LINK, TOP, UPG, PE, LES, SEEDV, PIT, SEEDN, SEEDC } = window.COURSE_CONTENT;
 const { SRS_DAY_MS, SRS_RATINGS, SRS_DEFAULTS, dayKey, uniqueIds, normalizeSrsInterval, calculateSrsInterval, normalizeSrsState, mergeSrsState, migrateCardSrs, cardsUi, reviewUi, cardTextKey, newCardId, hasCard, addCard, dueCards, dailyNewCards, reviewCounts, reviewStats, createReviewSession, ensureReviewSession, reviewSessionEntries, gradeCard, reviewCardMarkup, vReview, handleDailyReviewAction, cardIsDue, cardStatus, filteredCardEntries, refreshCardsDeck, renderCardsContent, handleCardsAction, vCards } = window.SrsEngine;
 
-const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice","Practice","✎"],["vocabulary","Vocabulary","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Settings","⚙"]];
-const SECTION_INFO={
+const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice","Practice","✎"],["vocabulary","Vocabulary","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Settings","⚙"],["profile","Профиль","◉"]];
+window.SECTION_INFO={
+  profile:{description:"Серия, достижения и твой стиль"},
   dashboard:{description:"Твой персональный учебный центр"},
      learn:{description:"Уроки, юниты, свои материалы, заметки и разговорный английский",views:[["course","English File"],["units","Юниты B1→B2"],["materials","Мои материалы"],["notes","My Notes"],["slang","Learn Slang"]]},
   practice:{description:"Интерактивная практика B1–B2",views:[["grammar","Grammar"],["vocabulary","Vocabulary"],["mixed","Mixed Practice"],["error-review","Error Review"],["reading","Reading"],["use-of-english","Use of English"],["writing","Writing"],["listening","Listening"],["speaking","Speaking"],["inbox","Saved Errors & Inbox"],["diagnostic","Диагностика B1–B2"]]
@@ -246,7 +251,7 @@ function syncSettingsPayload() {
     library: S.library,  
     daily: LangStore.dailyFor(S, "en"),
     dailyByLang: { ...S.dailyByLang, [S.activeLang]: S.daily },
-    activeLang: S.activeLang, levels: S.levels, onboardingDone: S.onboardingDone, profile: S.profile,
+    activeLang: S.activeLang, levels: S.levels, onboardingDone: S.onboardingDone, profile: S.profile, nick: S.nick, avatarSymbol: S.avatarSymbol,
     userPacks: S.userPacks,
     srs: {
       dailyNewLimit: srs.dailyNewLimit,
@@ -499,12 +504,12 @@ async function syncToCloud() {
 async function ask(p,box){box.textContent="Думаю…";try{const r=await AIAdapter.complete(p+"\nОтвечай по-русски, кратко, примеры на английском.");box.textContent=r.text;return r.ok?r.text:null}catch(e){box.textContent="ИИ-помощник сейчас недоступен. Остальные разделы работают без него.";return null}}
 function addErr(w,r,u,t){const x=S.errors.find(e=>e.w===w);if(x)x.n++;else S.errors.push({id:uid(),w,r,u:u||"",t:t||"",n:1});save()}
 function nav(){
-  const shortLabels={dashboard:"Главная",learn:"Учить",practice:"Практика",vocabulary:"Слова",progress:"Прогресс",coach:"Coach",settings:"Настр."};
+  const shortLabels={profile:"Профиль",dashboard:"Главная",learn:"Учить",practice:"Практика",vocabulary:"Слова",progress:"Прогресс",coach:"Coach",settings:"Настр."};
   $("#nav").innerHTML=TABS.map(([key,label,icon])=>`<button class="${S.tab===key?"on":""}" data-k="${key}" ${S.tab===key?'aria-current="page"':""}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></button>`).join("");
   const bottom=$("#bottom-nav");
-  if(bottom){const RU={dashboard:"Главная",learn:"Учить",practice:"Практика",vocabulary:"Словарь"},more=TABS.filter(([k])=>!RU[k]);
+  if(bottom){const RU={dashboard:"Главная",learn:"Учить",practice:"Практика",vocabulary:"Словарь",profile:"Профиль"};
     const btn=([k,l,i],t)=>`<button class="${S.tab===k?"on":""}" data-k="${k}" aria-label="${l}" ${S.tab===k?'aria-current="page"':""}><span class="nav-icon" aria-hidden="true">${i}</span><span>${t}</span></button>`;
-    bottom.innerHTML=TABS.filter(([k])=>RU[k]).map(t=>btn(t,RU[t[0]])).join("")+`<button data-more aria-expanded="false" class="${more.some(([k])=>k===S.tab)?"on":""}"><span class="nav-icon" aria-hidden="true">⋯</span><span>Ещё</span></button><div class="more-menu" hidden>${more.map(t=>btn(t,t[1])).join("")}</div>`}
+    bottom.innerHTML=TABS.filter(([k])=>RU[k]).map(t=>btn(t,RU[t[0]])).join("");}
 }
 function renderSectionHeader(){
   const section=TABS.find(([key])=>key===S.tab),info=SECTION_INFO[S.tab];
@@ -532,8 +537,9 @@ function show(){
   if(window.LibraryEngine&&LibraryEngine.closeFinishedUnits(S,S.cards))save();
   nav();
   renderSectionHeader();
-  const views=Object.assign(Object.create(null),{dashboard:vDashboard,learn:vLearn,practice:vPractice,vocabulary:vVocabulary,progress:vProgress,coach:vCoach,settings:vSettings});
+  const views=Object.assign(Object.create(null),{dashboard:vDashboard,learn:vLearn,practice:vPractice,vocabulary:vVocabulary,progress:vProgress,coach:vCoach,settings:vSettings,profile:()=>CRXProfile.render($("#v"))});
 LangStore.guard(views);
+  window.CRXHub?.wrap(views);
   views[S.tab]();
   theme();
 }
@@ -551,7 +557,7 @@ function vDashboard(){
   $("#v").innerHTML=`<div class="bento"><div id="daily-root"></div>
 <section class="c signal"><h2>Сигнал дня</h2>${errors.length?`<p class="m">Одна открытая ошибка на 20 секунд.</p><button class="p" id="signal-go">Решить</button><div id="signal-root"></div>`:`<p class="m">Открытых ошибок нет. Они появятся после практики.</p>`}</section>
 <div class="tiles">${sectionButton("vocabulary","flashcards","Карточки")}${sectionButton("learn","course","Урок")}${sectionButton("practice","grammar","Практика")}</div></div>`;
-  if(S.activeLang==="sr")$("#daily-root").innerHTML=`<section class="c"><h2>Srpski: свои карточки</h2><p class="m">Готовой сербской тренировки пока нет. Добавьте слова и повторяйте их.</p>${sectionButton("vocabulary","flashcards","Открыть карточки")}</section>`;
+  if(S.activeLang==="sr")$("#daily-root").innerHTML=`<section class="c dt-card"><h2>Srpski · тренировка дня</h2><p class="m">Повторите карточки и пройдите одну тему.</p><div class="row">${sectionButton("vocabulary","flashcards","Карточки")}${sectionButton("practice","grammar","Практика")}</div></section>`;
   else DailyTraining.mount($("#daily-root"), { getState: () => S, save });
   const go=$("#signal-go");
   if(go)go.onclick=()=>{go.hidden=true;PracticeEngine.mount($("#signal-root"),{state:S.practice,category:errors[0].category||"grammar",mode:"errors",isSlangEnabled:slangOn,diagnostic:S.diagnostic,onSave(state){S.practice=PracticeEngine.normalizeState(state);save()}})};
@@ -1238,7 +1244,7 @@ requestPersistentStorage();
         SyncStage1.baselineHashes(S.sync, "errors", S.errors, errors);
 
         if (settings) {
-          ["theme", "tab", "subview", "lastActivity", "cur", "seeded", "ui", "slang", "levels", "onboardingDone", "profile"].forEach(key => {
+          ["theme", "tab", "subview", "lastActivity", "cur", "seeded", "ui", "slang", "levels", "onboardingDone", "profile", "nick", "avatarSymbol"].forEach(key => {
             if (Object.prototype.hasOwnProperty.call(settings, key)) S[key] = settings[key];
           });
         }
@@ -1397,4 +1403,6 @@ requestPersistentStorage();
 
   initAuth();
 })();
-</script></body></html>
+</script>
+<script src="nav.js"></script>
+</body></html>

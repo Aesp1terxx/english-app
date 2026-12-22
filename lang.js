@@ -42,7 +42,7 @@
     if (S.langJoined || S.activeLang !== "sr") return;
     [...KEYS.map(k => S[k]), events(S)].forEach(list => (list || []).forEach(r => r.lang = r.lang || "sr"));
   }
-  function set(S, lang) { stamp(S); join(S); S.activeLang = lang; split(S); }
+  function set(S, lang) { stamp(S); join(S); S.activeLang = lang; split(S); window.SRContent?.seed(S); }
   function dailyFor(S, lang) {
     return (S.activeLang || "en") === lang || S.langJoined ? S.daily : S.dailyByLang?.[lang];
   }
@@ -57,7 +57,7 @@
       const view = views[key];
       views[key] = (...args) => {
         if (S.activeLang !== "sr") return view(...args);
-        document.getElementById("v").innerHTML = '<section class="c"><h2>Сербские уроки ещё не добавлены</h2><p class="m">Пока можно собирать свои карточки и заметки. Уроки и практика есть для EN.</p></section>';
+        window.SRContent.render(key);
       };
     });
   }
