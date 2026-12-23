@@ -692,6 +692,7 @@ function materialPackMarkup(pack) {
 }
 
 function vMaterials() {
+  queueMicrotask(() => S.subview === "materials" && window.Social?.shareBlock($("#v")));
   if (!window.MaterialGenerator || !window.PracticeEngine) {
     $("#v").innerHTML = emptyState("Материалы недоступны", "Проверь подключение material-generator.js и practice-engine.js.", [["learn", "units", "Открыть юниты"]]);
     return;
@@ -1286,6 +1287,7 @@ requestPersistentStorage();
       save();
       window.crxReady = true;
       window.Onboarding?.maybe();
+      window.Social?.handleLink();
     } catch (error) {
       cloudSyncReady = false;
       cloudSnapshotReady = false;
@@ -1341,8 +1343,6 @@ requestPersistentStorage();
   window.addEventListener("online", () => {
     if (offlineMode && !reconnecting) {
       reconnecting = true;
-      LangStore.split(S);
-      $("#lang-switch").onchange=e=>{LangStore.set(S,e.target.value);save();navigateSection("dashboard","")};
       initAuth().finally(() => { reconnecting = false; });
     }
   });
@@ -1401,8 +1401,11 @@ requestPersistentStorage();
     }
   });
 
+  LangStore.split(S);
+  $("#lang-switch").onchange=e=>{LangStore.set(S,e.target.value);save();navigateSection("dashboard","")};
   initAuth();
 })();
 </script>
 <script src="nav.js"></script>
+<script src="social.js"></script>
 </body></html>

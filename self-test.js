@@ -610,6 +610,23 @@
       return "ok";
     });
 
+    await checkAsync("Мультиязычность", "выбор SR сохраняется", () => {
+      need(typeof document.getElementById("lang-switch")?.onchange === "function", "у переключателя нет обработчика");
+      const s = { cards: [], notes: [], errors: [], daily: {} };
+      LangStore.set(s, "sr");
+      const restored = JSON.parse(JSON.stringify(s));
+      LangStore.split(restored);
+      need(restored.activeLang === "sr" && restored.cards.length === 25, "SR не пережил перезагрузку");
+      return "ok";
+    });
+
+    await checkAsync("Social", "контракт", () => {
+      need(Social.validName("crx_user1") && !Social.validName("a b") && !Social.validName("<x>"), "проверка имени");
+      need(!/[<>"']/.test(Social.clean({ a: `<img src="x" onerror='y'>` }).a), "разметка не вычищена");
+      need(!Social.image('x" onerror="1') && Social.link("pack", "abc").endsWith("?pack=abc"), "ссылки и картинки");
+      return "ok";
+    });
+
     await checkAsync("Профиль", "серия с заморозкой", () => {
       const now = new Date("2026-12-18T12:00:00"); // пятница
       const run = days => CRXProfile.streak(days.map(d => "2026-12-" + d), now);

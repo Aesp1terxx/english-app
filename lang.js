@@ -7,7 +7,10 @@
   function whole(S) {
     return S.srs ? { ...S, srs: { ...S.srs, reviewEvents: all(S, "events", events(S)) } } : S;
   }
+  // Пока идёт загрузка из облака, переключатель заблокирован.
+  const lock = (state, on) => { const el = document.getElementById("lang-switch"); if (el && state === window.crxState?.()) el.disabled = on; };
   function join(S) {
+    lock(S, true);
     KEYS.forEach(k => S[k] = all(S, k, S[k]));
     if (S.srs) S.srs.reviewEvents = all(S, "events", events(S));
     S.langShelf = {};
@@ -36,13 +39,14 @@
       S.langJoined = false;
     }
     paint(S);
+    lock(S, false);
   }
   // Новые записи на сербском помечаются перед сохранением. Без lang = en.
   function stamp(S) {
     if (S.langJoined || S.activeLang !== "sr") return;
     [...KEYS.map(k => S[k]), events(S)].forEach(list => (list || []).forEach(r => r.lang = r.lang || "sr"));
   }
-  function set(S, lang) { stamp(S); join(S); S.activeLang = lang; split(S); window.SRContent?.seed(S); }
+  function set(S, lang) { stamp(S); join(S); S.activeLang = lang; split(S); }
   function dailyFor(S, lang) {
     return (S.activeLang || "en") === lang || S.langJoined ? S.daily : S.dailyByLang?.[lang];
   }
@@ -57,9 +61,10 @@
       const view = views[key];
       views[key] = (...args) => {
         if (S.activeLang !== "sr") return view(...args);
-        window.SRContent.render(key);
+        document.getElementById("v").innerHTML = '<section class="c"><h2>Сербские уроки ещё не добавлены</h2><p class="m">Пока можно собирать свои карточки и заметки. Уроки и практика есть для EN.</p></section>';
       };
     });
   }
+  window.crxState = () => S;
   window.LangStore = { all, whole, join, split, stamp, set, dailyFor, guard };
 })();
