@@ -89,7 +89,7 @@ const end=()=>{s.classList.add("out");setTimeout(()=>s.remove(),350)};setTimeout
 <script src="sync-stage1.js"></script>
 <script src="self-test.js"></script>
 <script type="module" src="onboarding.js"></script>
-<script>(()=>{const root=document.getElementById("v");const draw=()=>{const card=root.querySelector(".dt-card");if(!card||card.querySelector(".ring"))return;
+<script>(()=>{const root=document.getElementById("v");const draw=()=>{const card=root.querySelector(".dt-card");if(!card||S.activeLang==="sr"||card.querySelector(".ring"))return;
 const p=+card.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")||0;
 const title=card.querySelector("#dt-title");if(title)title.textContent=`Тренировка дня · ${Math.round((S.daily.goalSec||600)/60)} минут`;
 card.insertAdjacentHTML("afterbegin",`<svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle class="v" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${p} 100" opacity="${p?1:0}"/><text x="50" y="58" text-anchor="middle">${p}%</text></svg>`)};
@@ -113,6 +113,7 @@ window.SECTION_INFO={
   coach:{description:"Персональная помощь с английским"},
   settings:{description:"Профиль, аккаунт и оформление"}
 };
+Object.defineProperty(SECTION_INFO.coach,"description",{get:()=>`Персональная помощь с ${S.activeLang==="sr"?"сербским":"английским"}`});
 const DEFAULT_VIEWS={learn:"course",practice:"grammar",vocabulary:"flashcards",progress:"overview"};
 const LEGACY_ROUTES=Object.assign(Object.create(null),{today:["dashboard",null],review:["vocabulary","srs"],cards:["vocabulary","flashcards"],notes:["learn","notes"],speak:["practice","speaking"],file:["learn","course"],inbox:["practice","inbox"]});
 const SCHEMA_VERSION = 3;
@@ -501,7 +502,7 @@ async function syncToCloud() {
   refreshSaveStatus();
 }
 
-async function ask(p,box){box.textContent="Думаю…";try{const r=await AIAdapter.complete(p+"\nОтвечай по-русски, кратко, примеры на английском.");box.textContent=r.text;return r.ok?r.text:null}catch(e){box.textContent="ИИ-помощник сейчас недоступен. Остальные разделы работают без него.";return null}}
+async function ask(p,box){box.textContent="Думаю…";try{const r=await AIAdapter.complete(p+`\nОтвечай по-русски, кратко, примеры ${coachLang().on}.`);box.textContent=r.text;return r.ok?r.text:null}catch(e){box.textContent="ИИ-помощник сейчас недоступен. Остальные разделы работают без него.";return null}}
 function addErr(w,r,u,t){const x=S.errors.find(e=>e.w===w);if(x)x.n++;else S.errors.push({id:uid(),w,r,u:u||"",t:t||"",n:1});save()}
 function nav(){
   const shortLabels={profile:"Профиль",dashboard:"Главная",learn:"Учить",practice:"Практика",vocabulary:"Слова",progress:"Прогресс",coach:"Coach",settings:"Настр."};
@@ -557,7 +558,7 @@ function vDashboard(){
   $("#v").innerHTML=`<div class="bento"><div id="daily-root"></div>
 <section class="c signal"><h2>Сигнал дня</h2>${errors.length?`<p class="m">Одна открытая ошибка на 20 секунд.</p><button class="p" id="signal-go">Решить</button><div id="signal-root"></div>`:`<p class="m">Открытых ошибок нет. Они появятся после практики.</p>`}</section>
 <div class="tiles">${sectionButton("vocabulary","flashcards","Карточки")}${sectionButton("learn","course","Урок")}${sectionButton("practice","grammar","Практика")}</div></div>`;
-  if(S.activeLang==="sr")$("#daily-root").innerHTML=`<section class="c dt-card"><h2>Srpski · тренировка дня</h2><p class="m">Повторите карточки и пройдите одну тему.</p><div class="row">${sectionButton("vocabulary","flashcards","Карточки")}${sectionButton("practice","grammar","Практика")}</div></section>`;
+  if(S.activeLang==="sr")$("#daily-root").innerHTML=`<section class="c dt-card"><h2>Srpski · Разминка</h2><p class="m">Повторите карточки и пройдите одну тему.</p><div class="row">${sectionButton("vocabulary","flashcards","Карточки")}${sectionButton("practice","grammar","Практика")}</div></section>`;
   else DailyTraining.mount($("#daily-root"), { getState: () => S, save });
   const go=$("#signal-go");
   if(go)go.onclick=()=>{go.hidden=true;PracticeEngine.mount($("#signal-root"),{state:S.practice,category:errors[0].category||"grammar",mode:"errors",isSlangEnabled:slangOn,diagnostic:S.diagnostic,onSave(state){S.practice=PracticeEngine.normalizeState(state);save()}})};
@@ -933,10 +934,18 @@ function vReadiness(){
     <div class="row">${sectionButton("practice","diagnostic","Диагностика")}${sectionButton("practice","mixed","Mixed Practice")}${sectionButton("vocabulary","srs","Повторение")}</div>
   </section>`;
 }
+// Всё, что в AI Coach зависит от активного языка и уровня.
+function coachLang(){
+  const sr=S.activeLang==="sr",level=S.levels?.[sr?"sr":"en"]||(sr?"A0":"B2");
+  const plan=`${level} study plan`;
+  return sr
+    ?{name:"Serbian",level,of:"сербского",on:"на сербском (латиницей и кириллицей)",title:"Что разберём в сербском?",plan:`Составить план уровня ${level}`,hint:"Например: в чём разница между sam и jesam..."}
+    :{name:"English",level,of:"английского",on:"на английском",title:"What would you like to work on?",plan:`Make a short ${plan}`,hint:"Например: объясни разницу между used to и be used to..."};
+}
 function vCoach(){
-  $("#v").innerHTML=`<div class="c hero"><div class="m">AI COACH</div><h2>What would you like to work on?</h2><p class="m">Попроси объяснить правило, разобрать ошибку или дать обратную связь по тексту. Если ИИ-провайдер ещё не подключён, ответ будет заглушкой с пояснением. Остальные разделы работают без него.
-</p><label for="coach-mode">Focus</label><select id="coach-mode"><option value="grammar">Explain grammar clearly</option><option value="vocabulary">Help me use new vocabulary</option><option value="writing">Give feedback on my writing</option><option value="plan">Make a short B2 study plan</option></select><label for="coach-prompt">Your question or text</label><textarea id="coach-prompt" rows="7" placeholder="Например: объясни разницу между used to и be used to..."></textarea><div class="row"><button class="p" id="coach-ask">Ask AI Coach</button></div><div id="coach-answer" class="out" hidden></div></div>`;
-  $("#coach-ask").onclick=()=>{const prompt=$("#coach-prompt").value.trim(),answer=$("#coach-answer"),mode=$("#coach-mode").value;if(!prompt){answer.hidden=false;answer.textContent="Добавь вопрос или текст, чтобы начать.";return}answer.hidden=false;ask(`Ты персональный преподаватель английского уровня B2. Фокус: ${mode}. Дай конкретный и доброжелательный ответ на русском, примеры — на английском.\n\n${prompt}`,answer)};
+  $("#v").innerHTML=`<div class="c hero"><div class="m">AI COACH</div><h2>${coachLang().title}</h2><p class="m">Попроси объяснить правило, разобрать ошибку или дать обратную связь по тексту. Если ИИ-провайдер ещё не подключён, ответ будет заглушкой с пояснением. Остальные разделы работают без него.
+</p><label for="coach-mode">Focus</label><select id="coach-mode"><option value="grammar">Explain grammar clearly</option><option value="vocabulary">Help me use new vocabulary</option><option value="writing">Give feedback on my writing</option><option value="plan">${coachLang().plan}</option></select><label for="coach-prompt">Your question or text</label><textarea id="coach-prompt" rows="7" placeholder="${coachLang().hint}"></textarea><div class="row"><button class="p" id="coach-ask">Ask AI Coach</button></div><div id="coach-answer" class="out" hidden></div></div>`;
+  $("#coach-ask").onclick=()=>{const prompt=$("#coach-prompt").value.trim(),answer=$("#coach-answer"),mode=$("#coach-mode").value;if(!prompt){answer.hidden=false;answer.textContent="Добавь вопрос или текст, чтобы начать.";return}answer.hidden=false;ask(`Target language: ${coachLang().name}. Ты персональный преподаватель ${coachLang().of} языка, уровень ученика ${coachLang().level}. Фокус: ${mode}. Дай конкретный и доброжелательный ответ на русском, примеры — ${coachLang().on}.\n\n${prompt}`,answer)};
 }
 function aiSettingsCard(){
   const c=AIAdapter.getConfig();

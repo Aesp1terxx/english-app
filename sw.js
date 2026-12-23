@@ -5,7 +5,7 @@
  *  - *.supabase.co (Auth, REST): не кэшируется никогда, идёт только в сеть.
  * При любом изменении файлов приложения увеличь VERSION.
  */
-const VERSION = "2026.12.23-6";
+const VERSION = "2026.12.23-7";
 const CACHE = "english-b2-" + VERSION;
 const BASE = new URL("./", self.location.href).href;
 const INDEX_URL = new URL("index.html", BASE).href;

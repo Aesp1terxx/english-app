@@ -614,9 +614,22 @@
       need(typeof document.getElementById("lang-switch")?.onchange === "function", "у переключателя нет обработчика");
       const s = { cards: [], notes: [], errors: [], daily: {} };
       LangStore.set(s, "sr");
-      const restored = JSON.parse(JSON.stringify(s));
-      LangStore.split(restored);
-      need(restored.activeLang === "sr" && restored.cards.length === 25, "SR не пережил перезагрузку");
+      need(s.cards.length === 25, "сербский словарь не заполнился при переключении");
+
+      // Штатная запись в localStorage; всё синхронно и восстанавливается в finally.
+      // langJoined не даёт saveLocalState пометить настоящие записи как sr.
+      const raw = localStorage.getItem("eng"), lang = S.activeLang, joined = S.langJoined;
+      try {
+        S.activeLang = "sr";
+        S.langJoined = true;
+        saveLocalState();
+        need(JSON.parse(localStorage.getItem("eng"))?.activeLang === "sr", "activeLang не записан");
+      } finally {
+        S.activeLang = lang;
+        S.langJoined = joined;
+        if (raw === null) localStorage.removeItem("eng");
+        else localStorage.setItem("eng", raw);
+      }
       return "ok";
     });
 
