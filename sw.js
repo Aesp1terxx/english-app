@@ -5,12 +5,11 @@
  *  - *.supabase.co (Auth, REST): не кэшируется никогда, идёт только в сеть.
  * При любом изменении файлов приложения увеличь VERSION.
  */
-const VERSION = "2026.12.23-8";
+const VERSION = "2026.12.23-9";
 const CACHE = "english-b2-" + VERSION;
 const BASE = new URL("./", self.location.href).href;
 const INDEX_URL = new URL("index.html", BASE).href;
-const SUPABASE_CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.js";
-
+const SUPABASE_CDN = "https://unpkg.com/@supabase/supabase-js@2.34.0/dist/module/supabase.js";
 const SHELL = [
   "index.html",
   "manifest.json",
