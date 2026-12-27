@@ -80,12 +80,13 @@
     root.innerHTML = `<section class="c pf"><div class="pf-banner">${banner ? `<img src="${esc(banner)}" alt="">` : ""}</div>
       <div class="pf-ava">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(S.avatarSymbol || "//")}</div>
       <input id="pf-nick" maxlength="24" aria-label="Никнейм" placeholder="Твой никнейм" value="${esc(S.nick || "")}">
-      <p class="pill">${lang.toUpperCase()} · ${esc(S.levels?.[lang] || "")}</p>
+      <div class="row"><span class="pill">${lang.toUpperCase()} · ${esc(S.levels?.[lang] || "")}</span><span class="pill">Серия: ${s.count}</span><span class="pill">Друзей: <b data-friends>—</b></span></div>
+      <button type="button" class="privacy" data-privacy disabled>Закрытый профиль</button><p class="m" data-privacy-note></p>
       <div class="row"><label class="pf-file">Аватар<input type="file" accept="image/*" data-up="crx-avatar"></label><label class="pf-file">Баннер<input type="file" accept="image/*" data-up="crx-banner"></label></div>
       <div class="row">${["//", "X", "◆", "✦"].map(x => `<button data-sym="${x}">${x}</button>`).join("")}<button data-reset>Убрать фото</button></div></section>
       <section class="c"><h2>Ударный режим: ${s.count} дн.</h2><p>${s.freeze ? "❄ Заморозка на этой неделе доступна" : "Заморозка на этой неделе потрачена"}</p><p class="m">${CRXVoice.say(s.count ? "streak" : "hello")}</p></section>
       <section class="c"><h2>Достижения: ${list.filter(b => b.done).length} из ${list.length}</h2><div class="badges">${list.map(b => `<div class="badge${b.done ? " on" : ""}" aria-label="${b.title}: ${b.done ? "открыто" : "закрыто"}"><b>${b.icon}</b>${b.title}</div>`).join("")}</div></section>
-      <section class="c"><div class="row">${sectionButton("progress", "overview", "Прогресс")}${sectionButton("coach", "", "AI Coach")}${sectionButton("settings", "", "Настройки")}</div></section>`;
+      <section class="c"><div class="tiles">${sectionButton("progress", "overview", "Прогресс")}${sectionButton("coach", "", "AI Coach")}${sectionButton("settings", "", "Настройки")}</div></section>`;
     window.Social?.mount(root);
     const again = () => render(root);
     root.querySelector("#pf-nick").onchange = e => { S.nick = e.target.value.trim(); save(); };

@@ -761,13 +761,29 @@
     persist(lab);
   }
 
+  const dictationLang = lang => lang === "sr" ? "sr-RS" : "en-US";
+  window.CRXDictationLang = dictationLang;
+  const DICTATION_ERRORS = {
+    "not-allowed": "Нет доступа к микрофону. Разреши его в настройках браузера.",
+    "service-not-allowed": "Распознавание речи выключено. На iPhone открой сайт в Safari и включи Диктовку в настройках клавиатуры.",
+    "no-speech": "Ничего не услышал. Попробуй ещё раз.",
+    "network": "Для распознавания нужна сеть.",
+    "language-not-supported": "Этот браузер не распознаёт выбранный язык."
+  };
+  const recording = (button, on) => {
+    if (!button) return;
+    button.classList.toggle("rec", on);
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "● Идёт запись · стоп" : "🎤 Диктовка";
+  };
+
   function toggleDictation(lab) {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const button = qs(lab, "#lab-dictate");
-    if (!Recognition) { say(lab, "Диктовка недоступна в этом браузере. Печатай ответ."); return; }
-    if (lab.recognition) { stopDictation(lab); if (button) button.textContent = "🎤 Диктовка"; return; }
+    if (!Recognition) { say(lab, "Этот браузер не поддерживает распознавание речи. Напечатай ответ или открой приложение в Safari или Chrome."); return; }
+    if (lab.recognition) { stopDictation(lab); recording(button, false); return; }
     const recognition = new Recognition();
-    recognition.lang = "en-GB";
+    recognition.lang = dictationLang(window.crxState?.()?.activeLang);
     recognition.continuous = true;
     recognition.interimResults = false;
     recognition.onresult = event => {
@@ -784,17 +800,17 @@
         queueDraft(lab);
       }
     };
-    recognition.onerror = event => say(lab, "Диктовка остановлена: " + (event.error || "ошибка") + ".");
+    recognition.onerror = event => say(lab, DICTATION_ERRORS[event.error] || "Диктовка остановлена: " + (event.error || "ошибка") + ".");
     recognition.onend = () => {
       lab.recognition = null;
       const current = qs(lab, "#lab-dictate");
-      if (current) current.textContent = "🎤 Диктовка";
+      recording(current, false);
     };
     try {
       recognition.start();
       lab.recognition = recognition;
-      if (button) button.textContent = "⏹ Остановить диктовку";
-      say(lab, "Говори по-английски: слова появятся в поле ответа.");
+      recording(button, true);
+      say(lab, "Говори: слова появятся в поле ответа после паузы.");
     } catch (error) {
       say(lab, "Не удалось включить диктовку: " + (error.message || "ошибка") + ".");
     }

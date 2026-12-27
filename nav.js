@@ -1,4 +1,4 @@
-// Hub-экраны Learn/Practice, сворачиваемый сайдбар и мобильная шторка.
+// Hub-экраны Learn/Practice, сворачиваемый сайдбар (на телефоне — только нижний Tab Bar).
 (() => {
   const INFO = {
     grammar: ["§", "Правила в действии"], vocabulary: ["▣", "Слова в контексте"], "use-of-english": ["⇄", "Трансформации и словообразование"],
@@ -30,16 +30,11 @@
     DEFAULT_VIEWS[section] = "hub";
   });
 
-  const body = document.body, toggle = document.getElementById("menu-toggle"), mobile = matchMedia("(max-width:767px)");
-  const open = on => { body.classList.toggle("menu-open", on); toggle.setAttribute("aria-expanded", String(on)); };
+  const body = document.body;
   try { body.classList.toggle("side-mini", localStorage.getItem("crx-side") === "mini"); } catch (e) {}
-  toggle.onclick = () => {
-    if (mobile.matches) return open(!body.classList.contains("menu-open"));
+  document.getElementById("menu-toggle").onclick = () => {
     const mini = body.classList.toggle("side-mini");
     try { localStorage.setItem("crx-side", mini ? "mini" : "full"); } catch (e) {}
   };
-  document.getElementById("drawer-shade").onclick = () => open(false);
-  document.getElementById("nav").addEventListener("click", () => open(false));
-  document.addEventListener("keydown", e => { if (e.key === "Escape") open(false); });
   window.CRXHub = { html: hub, wrap };
 })();

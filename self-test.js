@@ -633,6 +633,23 @@
       return "ok";
     });
 
+    await checkAsync("Чистый старт", "нет демо-заметок", () => {
+      need(!/(notes|errors|cards)\.push|SEED/.test(seed.toString()), "seed добавляет чужие данные");
+      return "ok";
+    });
+
+    await checkAsync("Профиль", "блок друзей без дублей", () => {
+      const root = document.createElement("div");
+      Social.slot(root); Social.slot(root);
+      need(root.querySelectorAll("[data-social]").length === 1, "блок задвоился");
+      return "ok";
+    });
+
+    await checkAsync("Speaking", "язык диктовки", () => {
+      need(CRXDictationLang("en") === "en-US" && CRXDictationLang("sr") === "sr-RS", "неверный язык");
+      return "ok";
+    });
+
     await checkAsync("Social", "контракт", () => {
       need(Social.validName("crx_user1") && !Social.validName("a b") && !Social.validName("<x>"), "проверка имени");
       need(!/[<>"']/.test(Social.clean({ a: `<img src="x" onerror='y'>` }).a), "разметка не вычищена");

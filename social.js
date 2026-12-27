@@ -24,6 +24,19 @@
     return d;
   }
 
+  // Один блок на экран: прежний убирается синхронно, до любых запросов.
+  function slot(root) {
+    root.querySelectorAll("[data-social]").forEach(el => el.remove());
+    const box = document.createElement("section");
+    box.className = "c"; box.dataset.social = "";
+    root.append(box);
+    return box;
+  }
+  async function secretLink() {
+    const id = await me();
+    ok(await db().from("profile_links").upsert({ user_id: id }, { onConflict: "user_id", ignoreDuplicates: true }));
+    return link("p", ok(await db().from("profile_links").select("token").eq("user_id", id).single()).token);
+  }
   const mine = async () => ok(await db().from("public_profiles").select("*").eq("user_id", await me()).maybeSingle());
 
   async function publish(username, isPublic) {
@@ -33,8 +46,8 @@
     ok(await db().from("public_profiles").upsert({
       user_id: await me(), username, is_public: isPublic,
       bio: (S.nick || "").slice(0, 200),
-      avatar_data: isPublic ? read("crx-avatar") || null : null,
-      banner_data: isPublic ? read("crx-banner") || null : null,
+      avatar_data: read("crx-avatar") || null,
+      banner_data: read("crx-banner") || null,
       levels: S.levels || {},
       streak: CRXProfile.streak(days).count,
       badges: CRXProfile.badges(S).filter(b => b.done).map(b => ({ icon: b.icon, title: b.title })),
@@ -48,11 +61,12 @@
     <p class="pill">EN · ${esc(p.levels?.en || "")} · SR · ${esc(p.levels?.sr || "")}</p><p>Серия: ${Number(p.streak) || 0} дн.</p>
     <p>${(Array.isArray(p.badges) ? p.badges : []).map(b => `<span class="pill">${esc(b.icon)} ${esc(b.title)}</span>`).join(" ")}</p>`;
 
-  async function view(username) {
-    const p = ok(await db().from("public_profiles").select("*").eq("username", username).eq("is_public", true).maybeSingle());
+  async function view(username, token) {
+    const p = token ? ok(await db().rpc("get_profile_by_link", { link_token: token }))?.[0]
+      : ok(await db().from("public_profiles").select("*").eq("username", username).eq("is_public", true).maybeSingle());
     if (!p) return dialog("<p>Профиль не найден или закрыт.</p>");
     const own = p.user_id === await me();
-    const d = dialog(card(p) + (own ? "" : '<button class="p" data-add>Добавить в друзья</button>'));
+    const d = dialog(card(p) + (own || !p.is_public ? "" : '<button class="p" data-add>Добавить в друзья</button>'));
     const add = d.querySelector("[data-add]");
     if (add) add.onclick = run(async () => {
       if (!(await mine())?.is_public) return alert("Сначала сделай свой профиль публичным.");
@@ -63,6 +77,8 @@
 
   async function friends(box) {
     const id = await me(), rows = ok(await db().from("friendships").select("*"));
+    const count = box.closest("[data-social]")?.parentElement.querySelector("[data-friends]");
+    if (count) count.textContent = rows.filter(r => r.status === "accepted").length;
     const other = r => r.requester_id === id ? r.addressee_id : r.requester_id;
     const people = rows.length ? ok(await db().from("public_profiles").select("user_id,username,streak").in("user_id", rows.map(other))) : [];
     box.innerHTML = rows.map(r => {
@@ -81,26 +97,37 @@
   }
 
   const mount = run(async root => {
-    const box = document.createElement("section");
-    box.className = "c";
-    root.append(box);
+    const box = slot(root);
     if (!window.supabaseStore?.user) { box.innerHTML = '<p class="m">Друзья и публичный профиль доступны после входа и при наличии сети.</p>'; return; }
     const row = await mine();
-    box.innerHTML = `<h2>Публичный профиль и друзья</h2>
-      <label>Имя для ссылки (a–z, 0–9, _)<br><input data-name maxlength="24" value="${esc(row?.username || "")}"></label>
-      <label class="row"><input type="checkbox" data-public ${row?.is_public ? "checked" : ""}> Публичный профиль (виден по ссылке и в поиске друзей)</label>
-      <div class="row"><button class="p" data-save>Сохранить</button>${row?.is_public ? "<button data-copy>Скопировать ссылку на профиль</button>" : ""}</div>
+    if (!box.isConnected) return;
+    const open = !!row?.is_public;
+    box.innerHTML = `<h2>Ник и друзья</h2>
+      <label>Уникальный ник (a–z, 0–9, _)<br><input data-name maxlength="24" value="${esc(row?.username || "")}"></label>
+      <div class="row"><button class="p" data-save>Сохранить ник</button>${row ? "<button data-copy>Скопировать ссылку на профиль</button>" : ""}</div>
       <div class="row"><input data-find placeholder="Никнейм друга" aria-label="Никнейм друга"><button data-search>Найти</button></div><div data-list></div>`;
+    const plate = root.querySelector("[data-privacy]"), note = root.querySelector("[data-privacy-note]");
+    if (plate) {
+      plate.disabled = false;
+      plate.textContent = open ? "Открытый профиль" : "Закрытый профиль";
+      plate.setAttribute("aria-pressed", String(open));
+      note.textContent = open ? "Находится по нику в поиске и по ссылке." : "Виден только по секретной ссылке, в поиске скрыт.";
+      plate.onclick = run(async () => {
+        if (!row) return alert("Сначала придумай ник ниже и сохрани его.");
+        await publish(row.username, !open);
+        await mount(root);
+      });
+    }
     const q = s => box.querySelector(s);
     q("[data-save]").onclick = run(async () => {
       const name = q("[data-name]").value.trim().toLowerCase();
       if (!validName(name)) return alert("От 3 до 24 символов: a–z, 0–9, _.");
-      await publish(name, q("[data-public]").checked);
-      box.remove(); await mount(root);
+      await publish(name, open);
+      await mount(root);
     });
-    if (q("[data-copy]")) q("[data-copy]").onclick = () => copy(link("u", row.username));
+    if (q("[data-copy]")) q("[data-copy]").onclick = run(async () => copy(open ? link("u", row.username) : await secretLink()));
     q("[data-search]").onclick = run(() => view(q("[data-find]").value.trim().toLowerCase()));
-    if (row?.is_public) await publish(row.username, true);
+    if (row) await publish(row.username, open);
     await friends(q("[data-list]"));
   });
 
@@ -144,11 +171,11 @@
 
   let handled = false;
   const handleLink = run(async () => {
-    const params = new URLSearchParams(location.search), name = params.get("u"), pack = params.get("pack");
-    if (handled || !window.supabaseStore?.user || !(name || pack)) return;
+    const params = new URLSearchParams(location.search), name = params.get("u"), pack = params.get("pack"), token = params.get("p");
+    if (handled || !window.supabaseStore?.user || !(name || pack || token)) return;
     handled = true;
     history.replaceState(null, "", location.pathname + location.hash);
-    if (name) return view(name);
+    if (name || token) return view(name, token);
     const row = ok(await db().rpc("get_shared_pack", { pack_id: pack }))?.[0];
     if (!row) return dialog("<p>Набор не найден.</p>");
     const list = (row.payload?.cards || []).slice(0, 5).map(c => `<li>${esc(c.f)} — ${esc(c.b)}</li>`).join("");
@@ -156,6 +183,6 @@
     d.querySelector("[data-take]").onclick = run(() => { add(row); d.close(); });
   });
 
-  window.Social = { validName, clean, link, image, mount, view, share, shareBlock, handleLink };
+  window.Social = { slot, validName, clean, link, image, mount, view, share, shareBlock, handleLink };
   if (window.crxReady) handleLink();
 })();
