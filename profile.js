@@ -87,6 +87,7 @@
       <section class="c"><h2>Ударный режим: ${s.count} дн.</h2><p>${s.freeze ? "❄ Заморозка на этой неделе доступна" : "Заморозка на этой неделе потрачена"}</p><p class="m">${CRXVoice.say(s.count ? "streak" : "hello")}</p></section>
       <section class="c"><h2>Достижения: ${list.filter(b => b.done).length} из ${list.length}</h2><div class="badges">${list.map(b => `<div class="badge${b.done ? " on" : ""}" aria-label="${b.title}: ${b.done ? "открыто" : "закрыто"}"><b>${b.icon}</b>${b.title}</div>`).join("")}</div></section>
       <section class="c"><div class="tiles">${sectionButton("progress", "overview", "Прогресс")}${sectionButton("coach", "", "AI Coach")}${sectionButton("settings", "", "Настройки")}</div></section>`;
+    root.append(reminderBlock());
     window.Social?.mount(root);
     const again = () => render(root);
     root.querySelector("#pf-nick").onchange = e => { S.nick = e.target.value.trim(); save(); };
@@ -95,5 +96,42 @@
     root.querySelectorAll("[data-sym]").forEach(b => b.onclick = () => { S.avatarSymbol = b.dataset.sym; try { localStorage.removeItem("crx-avatar"); } catch (e) {} save(); again(); });
     root.querySelector("[data-reset]").onclick = () => { try { localStorage.removeItem("crx-avatar"); localStorage.removeItem("crx-banner"); } catch (e) {} again(); };
   }
+  // Напоминания работают, пока приложение открыто: push-сервера нет.
+  const reminder = () => { try { return JSON.parse(localStorage.getItem("crx-reminder")) || {}; } catch (e) { return {}; } };
+  const keep = r => { try { localStorage.setItem("crx-reminder", JSON.stringify(r)); } catch (e) {} };
+  const goalOpen = () => { const d = S.daily || {}; return S.activeLang !== "sr" && (Number(d.spentSec) || 0) < (Number(d.goalSec) || 600); };
+  function reminderBlock() {
+    const r = reminder(), box = document.createElement("section");
+    box.className = "c";
+    box.innerHTML = `<h2>Напоминания</h2><label class="row"><input type="checkbox" ${r.on ? "checked" : ""}> Напоминать о тренировке</label><label>Время<br><input type="time" value="${esc(r.time || "19:00")}"></label><p class="m">Системное уведомление приходит, только пока приложение открыто.</p>`;
+    const [check, time] = box.querySelectorAll("input");
+    box.onchange = async () => {
+      keep({ ...reminder(), on: check.checked, time: time.value, sent: "" });
+      if (check.checked && window.Notification?.permission === "default") await Notification.requestPermission();
+    };
+    return box;
+  }
+  function toast(text) {
+    const el = document.createElement("div");
+    el.className = "toast"; el.setAttribute("role", "status"); el.textContent = text;
+    el.onclick = () => el.remove();
+    document.body.append(el);
+    setTimeout(() => el.remove(), 7000);
+  }
+  let greeted = false;
+  async function tick() {
+    const r = reminder(), now = new Date(), today = key(now);
+    if (!window.crxReady || !r.on || !goalOpen()) return;
+    if (!greeted) { greeted = true; toast("Цель дня ещё открыта. " + window.CRXVoice.say("hello")); }
+    if (r.sent === today || now.toTimeString().slice(0, 5) < r.time || window.Notification?.permission !== "granted") return;
+    keep({ ...r, sent: today });
+    const body = { body: "Цель дня ещё не закрыта.", icon: "icons/icon-192.png" };
+    try {
+      const sw = await navigator.serviceWorker?.getRegistration();
+      if (sw) await sw.showNotification("CR//X", body); else new Notification("CR//X", body);
+    } catch (e) { toast(body.body); }
+  }
+  setInterval(tick, 30000);
+  setTimeout(tick, 4000);
   window.CRXProfile = { streak, badges, render };
 })();

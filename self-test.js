@@ -650,6 +650,25 @@
       return "ok";
     });
 
+    await checkAsync("Учебник", "страницы и задания", () => {
+      const pages = CRXPdfReader.paginate("word ".repeat(1000), 500);
+      need(pages.length > 1 && pages.every(p => p.length <= 500), "разбивка на страницы");
+      const [task] = CRXPdfReader.gapFill("The little girl quickly opened the window.");
+      need(task && task.question.includes("_____"), "нет задания с пропуском");
+      return "ok";
+    });
+
+    await checkAsync("Диагностика", "вопросы и уровень", () => {
+      const { BANK, ORDER, levelFrom } = CRXExpress;
+      Object.values(BANK).forEach(items => {
+        need(items.length >= 8 && items.length <= 10, "нужно 8–10 вопросов");
+        need(items.every((q, i) => !i || ORDER.indexOf(q.level) >= ORDER.indexOf(items[i - 1].level)), "сложность не растёт");
+      });
+      need(levelFrom(BANK.en, BANK.en.map(() => true)) === "C1", "все верно = C1");
+      need(levelFrom(BANK.en, BANK.en.map(() => false)) === "A0", "все неверно = A0");
+      return "ok";
+    });
+
     await checkAsync("Social", "контракт", () => {
       need(Social.validName("crx_user1") && !Social.validName("a b") && !Social.validName("<x>"), "проверка имени");
       need(!/[<>"']/.test(Social.clean({ a: `<img src="x" onerror='y'>` }).a), "разметка не вычищена");

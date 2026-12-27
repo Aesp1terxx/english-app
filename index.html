@@ -156,7 +156,7 @@ let offlineMode = false;
 
 function isNetworkFailure(error) {
   if (navigator.onLine === false) return true;
-  return /network|failed to fetch|fetch failed|load failed|timeout|timed out|internet|connection/i.test(
+  return /network|ERR_CONNECTION|failed to fetch|fetch failed|load failed|timeout|timed out|internet|connection/i.test(
     String(error && error.message || error || "")
   );
 }
@@ -165,7 +165,7 @@ function showOfflineNotice() {
   const status=document.getElementById("connection-status");
   if(!status)return;
   status.hidden=false;
-  status.textContent="Нет соединения с Supabase. Практика доступна офлайн; изменения сохраняются на этом устройстве и синхронизируются после подключения.";
+  status.textContent="Облако временно недоступно — работаем локально. изменения сохраняются на этом устройстве и синхронизируются после подключения.";
 }
 
 window.addEventListener("offline",()=>{
@@ -1188,7 +1188,7 @@ requestPersistentStorage();
 
     try {
       const store = getSupabaseStore();
-      const user = await store.getUser();
+      const user = await Promise.race([store.getUser(), new Promise((_, fail) => setTimeout(() => fail(new Error("timeout")), 8000))]);
 
       if (!user) {
         activeUser = null;
@@ -1348,6 +1348,7 @@ requestPersistentStorage();
     showOfflineNotice();
     hideAuth();
     show();
+    window.crxReady = true;
     return true;
   }
 
@@ -1418,6 +1419,8 @@ requestPersistentStorage();
   initAuth();
 })();
 </script>
+<script src="pdf-reader.js"></script>
+<script src="diagnostic-engine.js"></script>
 <script src="nav.js"></script>
 <script src="social.js"></script>
 </body></html>
