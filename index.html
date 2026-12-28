@@ -2,6 +2,7 @@
 <html lang="ru"><head><meta charset="utf-8">
   <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#08090d">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -14,7 +15,7 @@
 <svg viewBox="0 0 600 300" role="img" aria-label="CR//X"><g id="shake"><g id="cam"><g id="sc">
 <g id="cc"><text class="l" x="75" y="200">C</text></g><g id="cr"><text class="l" x="175" y="200">R</text></g>
 <g class="st"><polygon points="215,265 285,265 375,35 305,35"/><polygon points="305,265 375,265 465,35 395,35"/></g>
-<text class="s" transform="translate(295 150) rotate(-68.6)">Sharp mind.</text><text class="s" transform="translate(385 150) rotate(-68.6)">Clear speech.</text>
+<text class="splash-sub" transform="translate(295 150) rotate(-68.6)">Sharp mind.</text><text class="splash-sub" transform="translate(385 150) rotate(-68.6)">Clear speech.</text>
 <g id="sx"><text class="l" x="520" y="200">X</text></g></g></g></g></svg></div>
 <script>(()=>{const s=document.getElementById("splash");let seen;try{seen=sessionStorage.getItem("crx-splash");sessionStorage.setItem("crx-splash","1")}catch(e){}
 if(seen||matchMedia("(prefers-reduced-motion:reduce)").matches)return s.remove();
@@ -326,6 +327,7 @@ function mergeRecords(localRecords, cloudRows, table, localDirty) {
 }
 
 function saveLocalState() {
+  if (window.crxSwitching) return; // идёт смена аккаунта
   LangStore.stamp(S);
   try {
     localStorage.setItem("eng", JSON.stringify(S));
@@ -541,7 +543,8 @@ function show(){
   nav();
   renderSectionHeader();
   const views=Object.assign(Object.create(null),{dashboard:vDashboard,learn:vLearn,practice:vPractice,vocabulary:vVocabulary,progress:vProgress,coach:vCoach,settings:vSettings,profile:()=>CRXProfile.render($("#v"))});
-LangStore.guard(views);
+if(S.practice)S.practice.headerLevel=S.levels?.en; // уровень практики = уровень в шапке
+  LangStore.guard(views);
   window.CRXHub?.wrap(views);
   views[S.tab]();
   theme();
@@ -975,7 +978,7 @@ function vSettings(){
   const themeSlot=$("#settings-theme-slot");
   if(themeSlot&&themePanel){themeSlot.append(themePanel);themePanel.hidden=false}
   const signOut=$("#sign-out");
-  if(signOut)signOut.onclick=async()=>{const status=$("#account-status");try{await window.supabaseStore.signOut();activeUser=null;cloudSyncReady=false;cloudSnapshotReady=false;$("#auth-overlay").style.display="flex";$("#auth-message").textContent="Вы вышли. Локальные данные сохранены на устройстве.";}catch(error){if(status)status.textContent="Не удалось выйти: "+(error.message||"ошибка")}};
+  if(signOut)signOut.onclick=async()=>{const status=$("#account-status");try{saveLocalState();await window.supabaseStore.signOut();if(CRXAccount.release(S)){window.crxSwitching=true;clearTimeout(tmr);location.reload();return}activeUser=null;cloudSyncReady=false;cloudSnapshotReady=false;$("#auth-overlay").style.display="flex";$("#auth-message").textContent="Вы вышли. Локальные данные сохранены на устройстве.";}catch(error){if(status)status.textContent="Не удалось выйти: "+(error.message||"ошибка")}};
   const signIn=$("#show-sign-in");if(signIn)signIn.onclick=()=>{$("#auth-overlay").style.display="flex"};
   const slangBtn=$("#slang-toggle");if(slangBtn)slangBtn.onclick=()=>setSlang(!slangOn());
 const bExp=$("#backup-export");if(bExp)bExp.onclick=()=>exportBackup();
@@ -1195,6 +1198,11 @@ requestPersistentStorage();
         showAuth();
         return;
       }
+      // Чужие локальные данные убираются в копию до любого слияния с облаком.
+      saveLocalState();
+      const owner = CRXAccount.claim(S, user.id);
+      if (owner === "switched") { window.crxSwitching = true; location.reload(); return; }
+      if (owner === "failed") throw new Error("Не хватает места, чтобы отложить данные другого аккаунта. Освободи память браузера.");
       activeUser = user;
       LangStore.join(S);
 
@@ -1305,7 +1313,7 @@ requestPersistentStorage();
       cloudSnapshotReady = false;
       LangStore.split(S);
       console.error("App boot error:", error);
-      if (enterOfflineMode(error)) return;
+      if (!(S.ownerUserId && getSupabaseStore().user && S.ownerUserId !== getSupabaseStore().user.id) && enterOfflineMode(error)) return;
       showMessage("Ошибка загрузки данных: " + error.message, true);
       showAuth();
     }

@@ -378,3 +378,45 @@
 
   window.supabaseStore = store;
 })();
+
+// Локальные данные принадлежат одному аккаунту; чужие откладываются в eng-backup-<userId>.
+(function () {
+  "use strict";
+  const KEYS = ["eng", "eng-wall", "crx-books", "crx-avatar", "crx-banner", "crx-reminder", "eng_ai"];
+  const backupKey = id => "eng-backup-" + id;
+
+  function stash(owner, storage) {
+    const data = {};
+    KEYS.forEach(k => { const v = storage.getItem(k); if (v !== null) data[k] = v; });
+    KEYS.forEach(k => storage.removeItem(k));
+    try {
+      storage.setItem(backupKey(owner), JSON.stringify(data));
+      return true;
+    } catch (error) {
+      Object.entries(data).forEach(([k, v]) => storage.setItem(k, v));
+      return false;
+    }
+  }
+
+  function restore(id, storage) {
+    const raw = storage.getItem(backupKey(id));
+    if (!raw) return;
+    storage.removeItem(backupKey(id));
+    Object.entries(JSON.parse(raw)).forEach(([k, v]) => storage.setItem(k, v));
+  }
+
+  window.CRXAccount = {
+    // "same" | "switched" (нужна перезагрузка) | "failed"
+    claim(state, userId, storage = localStorage) {
+      const prev = state.ownerUserId;
+      if (!prev || prev === userId) { state.ownerUserId = userId; return "same"; }
+      if (!stash(prev, storage)) return "failed";
+      restore(userId, storage);
+      return "switched";
+    },
+    // Выход: данные уходят в копию своего владельца.
+    release(state, storage = localStorage) {
+      return !!state.ownerUserId && stash(state.ownerUserId, storage);
+    }
+  };
+})();

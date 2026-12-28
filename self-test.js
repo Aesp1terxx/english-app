@@ -526,11 +526,10 @@
       return "ok";
     });
 
-    check("PWA", "Supabase: версия закреплена точно (без плавающего @2)", () => {
-      const script = document.querySelector('script[src*="@supabase/supabase-js"]');
-      need(script, "script с supabase-js не найден");
-      need(/@supabase\/supabase-js@\d+\.\d+\.\d+\//.test(script.src), "версия не закреплена: " + script.src);
-      return script.src.match(/@(\d+\.\d+\.\d+)/)[1];
+    check("PWA", "supabase-js подключён локально", () => {
+      need(document.querySelector('script[src="supabase.js"]'), "нет <script src=supabase.js>");
+      need(typeof window.supabase?.createClient === "function", "supabase.js не загрузился");
+      return "ok";
     });
 
     return results;
@@ -558,11 +557,6 @@
         results.push({ group, name, status: FAIL, detail: error && error.message ? error.message : String(error) });
       }
     };
-    const pinnedMatch = (() => {
-      const script = document.querySelector('script[src*="@supabase/supabase-js"]');
-      return script ? script.src.match(/@supabase\/supabase-js@(\d+\.\d+\.\d+)\//) : null;
-    })();
-    const pinned = pinnedMatch ? pinnedMatch[1] : "";
     const offline = location.protocol === "file:";
     const skipFile = () => warn("Проверка требует запуска через http(s) или localhost");
 
@@ -669,6 +663,18 @@
       return "ok";
     });
 
+    await checkAsync("Аккаунты", "данные не переходят к другому пользователю", () => {
+      const data = new Map([["eng", '{"ownerUserId":"a"}'], ["crx-books", "A"]]);
+      const store = { getItem: k => data.has(k) ? data.get(k) : null, setItem: (k, v) => data.set(k, String(v)), removeItem: k => data.delete(k) };
+      need(CRXAccount.claim({ ownerUserId: "a" }, "a", store) === "same", "свой аккаунт");
+      need(CRXAccount.claim({ ownerUserId: "a" }, "b", store) === "switched", "смена не замечена");
+      need(!data.has("eng") && !data.has("crx-books") && data.has("eng-backup-a"), "данные не отложены");
+      data.set("eng", '{"ownerUserId":"b"}');
+      CRXAccount.claim({ ownerUserId: "b" }, "a", store);
+      need(data.get("crx-books") === "A" && data.has("eng-backup-b"), "копия не вернулась");
+      return "ok";
+    });
+
     await checkAsync("Social", "контракт", () => {
       need(Social.validName("crx_user1") && !Social.validName("a b") && !Social.validName("<x>"), "проверка имени");
       need(!/[<>"']/.test(Social.clean({ a: `<img src="x" onerror='y'>` }).a), "разметка не вычищена");
@@ -724,16 +730,15 @@
       return "ok";
     });
 
-    await checkAsync("PWA", "sw.js: та же версия supabase-js, что и в index.html", async () => {
+    await checkAsync("PWA", "sw.js кэширует локальный supabase.js", async () => {
       if (offline) return skipFile();
       const response = await fetch("sw.js", { cache: "no-store" });
       need(response.ok, "sw.js недоступен");
       const text = await response.text();
-      need(pinned, "версия supabase в index.html не закреплена");
-      need(text.includes("@supabase/supabase-js@" + pinned + "/"), "sw.js содержит другую версию supabase-js");
+      need(text.includes('"./supabase.js"'), "supabase.js нет в кэше оболочки");
       need(text.includes("skipWaiting") && text.includes("caches.open"), "sw.js: нет логики установки кэша");
       need(text.includes(".supabase.co"), "sw.js должен обходить кэш для *.supabase.co");
-      return "версия " + pinned;
+      return "ok";
     });
 
     await checkAsync("PWA", "Service worker зарегистрирован", async () => {

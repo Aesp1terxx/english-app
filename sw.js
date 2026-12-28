@@ -1,15 +1,15 @@
 /* English B2 trainer — Service Worker (офлайн-режим).
  * Стратегии:
  *  - index.html и статика: cache-first из кэша своей версии;
- *  - supabase-js с CDN (версия закреплена): cache-first, файл неизменяем;
+ *  - supabase.js: локальный бандл, кэшируется вместе с оболочкой;
  *  - *.supabase.co (Auth, REST): не кэшируется никогда, идёт только в сеть.
  * При любом изменении файлов приложения увеличь VERSION.
  */
-const VERSION = "2026.12.27-1";
+const VERSION = "2026.12.27-2";
 const CACHE = "english-b2-" + VERSION;
 const BASE = new URL("./", self.location.href).href;
 const INDEX_URL = new URL("index.html", BASE).href;
-const SUPABASE_CDN ="./supabase.js"
+const SUPABASE_LOCAL ="./supabase.js"
 const SHELL = [
   "index.html",
   "manifest.json",
@@ -58,7 +58,7 @@ const OPTIONAL = /^(manifest\.json|icons\/)/;
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await Promise.all([...SHELL, SUPABASE_CDN].map(async path => {
+    await Promise.all([...SHELL, SUPABASE_LOCAL].map(async path => {
       const url = new URL(path, BASE).href;
       try {
         const response = await fetch(url, { cache: "reload" });
@@ -106,9 +106,6 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  if (url.href === SUPABASE_CDN) {
-    event.respondWith(cacheFirst(request));
-  }
 });
 
 self.addEventListener("message", event => {

@@ -157,6 +157,7 @@
         type: Object.prototype.hasOwnProperty.call(TYPE_LABELS, selection.type) ? selection.type : "all",
         level: ["auto", ...LEVELS].includes(selection.level) ? selection.level : "auto"
       },
+      headerLevel: typeof source.headerLevel === "string" ? source.headerLevel : "",
       attempts: [...attempts.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp))
     };
   }
@@ -289,6 +290,8 @@
 
   function getCurrentLevel(stateValue) {
     const state = normalizeState(stateValue);
+    // Уровень из шапки главный; вне диапазона контента берётся ближайший.
+    if (state.headerLevel) return ["B2", "C1"].includes(state.headerLevel) ? "B2" : state.headerLevel === "B1+" ? "B1+" : "B1";
     let levelIndex = 0;
     for (let index = 0; index < LEVELS.length - 1; index += 1) {
       const level = LEVELS[levelIndex];
@@ -944,7 +947,7 @@
         <aside class="pe-side">
           <section class="c"><h3>Повторяющиеся проблемы</h3>${recurring.topics.length ? recurring.topics.slice(0, 3).map(t => `<div class="m">${escapeHtml(t.title)} — ошибок: ${t.wrong}</div>`).join("") : '<p class="m">Повторяющихся тем пока нет.</p>'}<p class="m">Сегодня к повторению: ${allOpenMistakes.filter(i => i.overdue).length} · открыто всего: ${allOpenMistakes.length}</p></section>
           <section class="c"><h3>Следующие темы</h3><p class="m">${analytics.weakTopics.length ? "Рекомендации основаны на последних ответах; один ответ не меняет уровень." : "Начни с новой темы или продолжи занятия."}</p><div class="pe-recommendations">${recommendations}</div></section>
-          <section class="c"><h3>Результаты</h3><div class="pe-metrics"><div><b>${analytics.total}</b><span class="m">заданий</span></div><div><b>${analytics.accuracy}%</b><span class="m">точность</span></div><div><b>${allOpenMistakes.length}</b><span class="m">ошибок к повторению</span></div></div><p class="m">${trendLabel}</p><p class="m">Уровень меняется по серии из 8 ответов минимум в 3 темах: повышение — от 80% точности, снижение после устойчивого результата ниже 50%.</p></section>
+          <section class="c"><h3>Результаты</h3><div class="pe-metrics"><div><b>${analytics.total}</b><span class="m">заданий</span></div><div><b>${analytics.accuracy}%</b><span class="m">точность</span></div><div><b>${allOpenMistakes.length}</b><span class="m">ошибок к повторению</span></div></div><p class="m">${trendLabel}</p><p class="m">Уровень берётся из шапки. Изменить его можно тестом в Диагностике; задания есть для B1–B2.</p></section>
         </aside>
       </div>
     </div>`;

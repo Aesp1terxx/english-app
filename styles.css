@@ -160,15 +160,15 @@ button.p,#nav button.on,#bottom-nav button.on{background:var(--acc);color:var(--
 #splash svg{width:min(94vw,760px);overflow:visible;font-family:"Space Grotesk",system-ui,sans-serif;font-weight:700}
 #splash .l{font-size:140px;fill:#f1f7ff;text-anchor:middle}
 #splash polygon{fill:#07080c;stroke:#f1f7ff;stroke-width:3}
-#splash .s{font-size:22px;fill:#f1f7ff;text-anchor:middle;dominant-baseline:central}
+#splash .splash-sub{font-size:22px;fill:#f1f7ff;text-anchor:middle;dominant-baseline:central}
 #splash button{position:absolute;right:16px;top:calc(16px + env(safe-area-inset-top,0px));background:transparent;color:#98a3b8;border-color:#333a4a}
-#cam,#sc,#sc>g,.st,.s,#sx{transform-box:view-box}
+#cam,#sc,#sc>g,.st,.splash-sub,#sx{transform-box:view-box}
 #cam{transform-origin:337px 150px;animation:cam 2.6s both}
 #sc{animation:center 2.6s both}
 #cc{animation:fromL .5s cubic-bezier(.3,1.7,.5,1) both}
 #cr{animation:fromR .5s cubic-bezier(.3,1.7,.5,1) both}
-.st{animation:pop .35s .5s cubic-bezier(.2,1.6,.4,1) both}
-.s{animation:slog 2.6s both}
+#splash .st{animation:pop .35s .5s cubic-bezier(.2,1.6,.4,1) both}
+#splash .splash-sub{animation:slog 2.6s both}
 #sx{transform-origin:520px 150px;animation:drop .5s 1.3s cubic-bezier(.6,0,.9,.6) both}
 #shake{animation:shake .3s 1.75s}
 @keyframes fromL{from{transform:translateX(-600px)}}
