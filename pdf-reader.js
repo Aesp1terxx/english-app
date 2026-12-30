@@ -33,20 +33,58 @@
     document.head.append(el);
   });
 
-  async function pdfText(file) {
+  const needsOcr = text => (String(text || "").match(/\p{L}/gu) || []).length < 20;
+
+  async function openPdf(data) {
     let base = CDN[0];
     if (!window.pdfjsLib) {
       try { await script(base + "pdf.min.js"); } catch (e) { base = CDN[1]; await script(base + "pdf.min.js"); }
     }
-    pdfjsLib.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.js";
+    pdfjsLib.GlobalWorkerOptions.workerSrc ||= base + "pdf.worker.min.js";
     // isEvalSupported:false закрывает уязвимость CVE-2024-4367 в этой версии.
-    const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
-    let text = "";
-    for (let i = 1; i <= doc.numPages && text.length < LIMIT; i++) {
+    return pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+  }
+
+  async function pdfPages(file) {
+    const doc = await openPdf(await file.arrayBuffer()), pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
       const content = await (await doc.getPage(i)).getTextContent();
-      text += content.items.map(t => t.str + (t.hasEOL ? "\n" : " ")).join("") + "\n";
+      pages.push(content.items.map(t => t.str + (t.hasEOL ? "\n" : " ")).join("").trim());
     }
-    return text;
+    return pages;
+  }
+
+  // Сам PDF-скан лежит в IndexedDB, распознанный текст — в crx-books.
+  const files = (mode, action) => new Promise((ok, fail) => {
+    const open = indexedDB.open("crx-files", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("pdf");
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("pdf", mode), req = action(tx.objectStore("pdf"));
+      tx.oncomplete = () => { ok(req.result); open.result.close(); };
+      tx.onerror = tx.onabort = () => { fail(tx.error); open.result.close(); };
+    };
+  });
+
+  let worker = null, workerLang = "", progress = () => {};
+  async function recognise(book, index) {
+    const blob = await files("readonly", s => s.get(book.id));
+    if (!blob) throw new Error("Файл книги не найден. Загрузи его ещё раз.");
+    if (!window.Tesseract) await script("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js");
+    const lang = S.activeLang === "sr" ? "srp_latn+srp" : "eng";
+    if (workerLang !== lang) {
+      await worker?.terminate();
+      worker = await Tesseract.createWorker(lang, 1, { logger: m => m.status === "recognizing text" && progress(m.progress) });
+      workerLang = lang;
+    }
+    const page = await (await openPdf(await blob.arrayBuffer())).getPage(index + 1);
+    const width = page.getViewport({ scale: 1 }).width, viewport = page.getViewport({ scale: Math.min(2.5, 1600 / width) });
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width; canvas.height = viewport.height;
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+    const { data } = await worker.recognize(canvas);
+    canvas.width = canvas.height = 0;
+    return data.text.trim();
   }
 
   function addWord(word, page) {
@@ -66,12 +104,17 @@
       if (!file) return;
       msg.textContent = "Читаю файл…";
       try {
-        const text = /\.pdf$/i.test(file.name) ? await pdfText(file) : await file.text();
-        const pages = paginate(text.slice(0, LIMIT));
-        if (!pages.length) { msg.textContent = "В файле нет текста. Сканы без распознавания не читаются."; return; }
-        if (store({ title: file.name, pages, page: 0 })) {
+        const isPdf = /\.pdf$/i.test(file.name), raw = isPdf ? await pdfPages(file) : [await file.text()];
+        const scan = isPdf && raw.filter(needsOcr).length * 2 > raw.length;
+        const next = { title: file.name, page: 0, pages: scan ? raw.map(t => needsOcr(t) ? "" : t) : paginate(raw.join("\n").slice(0, LIMIT)) };
+        if (scan) {
+          Object.assign(next, { scan: true, id: "pdf-" + Date.now() });
+          await files("readwrite", s => s.put(file, next.id));
+        }
+        if (!next.pages.length) { msg.textContent = "В файле нет текста."; return; }
+        if (store(next)) {
+          if (book?.id) files("readwrite", s => s.delete(book.id)).catch(() => {});
           render(root);
-          if (text.length >= LIMIT) alert("Файл большой: загружена только первая часть.");
         }
       } catch (error) {
         console.error(error);
@@ -91,6 +134,18 @@
     const go = step => { book.page = Math.min(book.pages.length - 1, Math.max(0, book.page + step)); if (store(book)) render(root); };
     q("[data-prev]").onclick = () => go(-1);
     q("[data-next]").onclick = () => go(1);
+    if (book.scan && !page) {
+      const status = q("[data-text]"), index = book.page;
+      q("[data-tasks]").disabled = q("[data-ai]").disabled = true;
+      status.textContent = "Распознаём страницу… При первом запуске загрузится модуль, нужна сеть.";
+      progress = value => { status.textContent = `Распознаём страницу… ${Math.round(value * 100)}%`; };
+      recognise(book, index).then(text => {
+        const fresh = load();
+        if (fresh?.id !== book.id) return;
+        fresh.pages[index] = text || "На этой странице текст не распознан.";
+        if (store(fresh) && box.isConnected) render(root);
+      }).catch(error => { console.error(error); status.textContent = "Не удалось распознать: " + (error.message || error); });
+    }
     let picked = "";
     const add = q("[data-add]");
     const watch = () => {
@@ -125,5 +180,5 @@
       out.style.whiteSpace = "pre-wrap";
     };
   }
-  window.CRXPdfReader = { paginate, gapFill, sentences, render };
+  window.CRXPdfReader = { needsOcr, paginate, gapFill, sentences, render };
 })();

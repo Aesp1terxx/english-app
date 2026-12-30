@@ -9,7 +9,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CR//X</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Onest:wght@600;700;800&display=swap">
 <link rel="stylesheet" href="styles.css"></head><body>
 <div id="splash"><button type="button" id="splash-skip">Пропустить</button>
 <svg viewBox="0 0 600 300" role="img" aria-label="CR//X"><g id="shake"><g id="cam"><g id="sc">
@@ -46,6 +46,7 @@ const end=()=>{s.classList.add("out");setTimeout(()=>s.remove(),350)};setTimeout
 <div class="app-main">
   <header class="app-topbar">
     <button type="button" id="menu-toggle" aria-label="Меню" aria-controls="sidebar" aria-expanded="false">☰</button>
+    <span class="brand-mark" id="crx-logo">CR//X</span>
     <div class="app-topbar-copy"><h1 id="section-title">Dashboard</h1><p id="section-description"></p></div><select id="lang-switch" aria-label="Язык и уровень"></select>
     <button id="gear" class="icon-button" aria-label="Настройки и оформление">⚙</button>
   </header>
@@ -547,6 +548,7 @@ if(S.practice)S.practice.headerLevel=S.levels?.en; // уровень практ�
   LangStore.guard(views);
   window.CRXHub?.wrap(views);
   views[S.tab]();
+  window.CRXNav?.paint();
   theme();
 }
 function handleSectionNavigation(event){

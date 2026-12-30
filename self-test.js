@@ -675,6 +675,19 @@
       return "ok";
     });
 
+    await checkAsync("Навигация", "три раздела покрывают все вкладки", () => {
+      const groups = Object.values(CRXNav.GROUPS);
+      need(groups.length === 3, "разделов должно быть три");
+      need(TABS.every(([key]) => groups.filter(g => g.includes(key)).length === 1), "вкладка вне разделов");
+      return "ok";
+    });
+
+    await checkAsync("Учебник", "OCR для страниц без текста", () => {
+      need(CRXPdfReader.needsOcr("") && CRXPdfReader.needsOcr(" 12 "), "пустая страница не отправляется на OCR");
+      need(!CRXPdfReader.needsOcr("This page already has a normal text layer."), "лишний OCR");
+      return "ok";
+    });
+
     await checkAsync("Social", "контракт", () => {
       need(Social.validName("crx_user1") && !Social.validName("a b") && !Social.validName("<x>"), "проверка имени");
       need(!/[<>"']/.test(Social.clean({ a: `<img src="x" onerror='y'>` }).a), "разметка не вычищена");
