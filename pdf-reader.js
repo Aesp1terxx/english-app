@@ -87,6 +87,13 @@
     return data.text.trim();
   }
 
+  // Одна страница распознаётся один раз, даже если экран перерисовали во время работы.
+  const jobs = new Map();
+  function once(key, work) {
+    if (!jobs.has(key)) jobs.set(key, work().catch(error => { jobs.delete(key); throw error; }));
+    return jobs.get(key);
+  }
+
   function addWord(word, page) {
     if (S.cards.some(c => String(c.f).toLowerCase() === word.toLowerCase())) return "Уже в словаре";
     const context = sentences(page).find(s => s.includes(word)) || "";
@@ -128,10 +135,11 @@
       <div class="row"><button data-prev>←</button><span class="pill">${book.page + 1} / ${book.pages.length}</span><button data-next>→</button></div>
       <div class="row"><button data-tasks>Задания по странице</button><button data-ai>Разобрать с AI (отправит страницу)</button></div><div data-out></div>`;
     root.append(box);
-    const q = s => box.querySelector(s), page = book.pages[book.page];
+    const q = s => box.querySelector(s);
+    let page = book.pages[book.page];
     q("[data-title]").textContent = book.title;
     q("[data-text]").textContent = page;
-    const go = step => { book.page = Math.min(book.pages.length - 1, Math.max(0, book.page + step)); if (store(book)) render(root); };
+    const go = step => { const fresh = load() || book; fresh.page = Math.min(fresh.pages.length - 1, Math.max(0, book.page + step)); if (store(fresh)) render(root); };
     q("[data-prev]").onclick = () => go(-1);
     q("[data-next]").onclick = () => go(1);
     if (book.scan && !page) {
@@ -139,11 +147,17 @@
       q("[data-tasks]").disabled = q("[data-ai]").disabled = true;
       status.textContent = "Распознаём страницу… При первом запуске загрузится модуль, нужна сеть.";
       progress = value => { status.textContent = `Распознаём страницу… ${Math.round(value * 100)}%`; };
-      recognise(book, index).then(text => {
-        const fresh = load();
-        if (fresh?.id !== book.id) return;
-        fresh.pages[index] = text || "На этой странице текст не распознан.";
-        if (store(fresh) && box.isConnected) render(root);
+      once(book.id + ":" + index, () => recognise(book, index).then(text => {
+        const fresh = load(), result = text || "На этой странице текст не распознан.";
+        if (fresh?.id === book.id) { fresh.pages[index] = result; store(fresh); }
+        return result;
+      })).then(result => {
+        // Даже если сохранить не удалось, показываем готовый текст без повторного распознавания.
+        if (!box.isConnected || book.page !== index) return;
+        status.textContent = result;
+        book.pages[index] = result;
+        q("[data-tasks]").disabled = q("[data-ai]").disabled = false;
+        page = result;
       }).catch(error => { console.error(error); status.textContent = "Не удалось распознать: " + (error.message || error); });
     }
     let picked = "";
@@ -180,5 +194,5 @@
       out.style.whiteSpace = "pre-wrap";
     };
   }
-  window.CRXPdfReader = { needsOcr, paginate, gapFill, sentences, render };
+  window.CRXPdfReader = { once, needsOcr, paginate, gapFill, sentences, render };
 })();

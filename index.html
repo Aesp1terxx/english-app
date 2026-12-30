@@ -440,7 +440,8 @@ async function syncEventTables(store, force) {
   saveLocalState();
 }
 
-async function syncToCloud() {
+async function syncToCloud(manual) {
+  if (manual !== true && window.CRXSession && !CRXSession.autoSync()) return;
   if (!cloudSyncReady || !cloudSnapshotReady) return;
 
   if (!isCompleteLocalSnapshot(false)) {
@@ -562,8 +563,9 @@ let rv=null;
 function vDashboard(){
   if(PRE)return vPre();
   const errors=S.activeLang==="sr"?[]:PracticeEngine.buildErrorSchedule(S.practice);
-  $("#v").innerHTML=`<div class="bento"><div id="daily-root"></div>
+  $("#v").innerHTML=`<div class="bento today">${CRXSession.hero()}
 <section class="c signal"><h2>Сигнал дня</h2>${errors.length?`<p class="m">Одна открытая ошибка на 20 секунд.</p><button class="p" id="signal-go">Решить</button><div id="signal-root"></div>`:`<p class="m">Открытых ошибок нет. Они появятся после практики.</p>`}</section>
+<details class="c full"><summary>Полная тренировка</summary><div id="daily-root"></div></details>
 <div class="tiles">${sectionButton("vocabulary","flashcards","Карточки")}${sectionButton("learn","course","Урок")}${sectionButton("practice","grammar","Практика")}</div><div class="tiles mobile-only">${sectionButton("progress","overview","Прогресс")}${sectionButton("coach","","AI Coach")}${sectionButton("settings","","Настройки")}</div></div>`;
   if(S.activeLang==="sr")$("#daily-root").innerHTML=`<section class="c dt-card"><h2>Srpski · Разминка</h2><p class="m">Повторите карточки и пройдите одну тему.</p><div class="row">${sectionButton("vocabulary","flashcards","Карточки")}${sectionButton("practice","grammar","Практика")}</div></section>`;
   else DailyTraining.mount($("#daily-root"), { getState: () => S, save });
@@ -967,6 +969,7 @@ function bindAiCard(){
   $("#ai-test").onclick=async()=>{status.textContent="Проверяю…";status.textContent=(await AIAdapter.testConnection(read())).message};
 }
 function vSettings(){
+  queueMicrotask(() => S.tab === "settings" && CRXSession.settings($("#v")));
   const email=activeUser&&activeUser.email?esc(activeUser.email):"Local device data";
   const on=slangOn();
   $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Account</h2><p class="m">Signed in as</p><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Sign out</button>':'<button class="p" id="show-sign-in">Sign in</button>'}<p id="account-status" class="m" role="status"></p></section>
@@ -1432,5 +1435,6 @@ requestPersistentStorage();
 <script src="pdf-reader.js"></script>
 <script src="diagnostic-engine.js"></script>
 <script src="nav.js"></script>
+<script src="session.js"></script>
 <script src="social.js"></script>
 </body></html>

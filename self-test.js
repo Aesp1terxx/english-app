@@ -688,6 +688,30 @@
       return "ok";
     });
 
+    await checkAsync("Сессия", "ошибка возвращается в конец", () => {
+      const step = { kind: "task" }, queue = CRXSession.requeue([step], step, false);
+      need(queue.length === 2 && queue[1].retry === 1, "задание не вернулось");
+      need(CRXSession.requeue([], { kind: "task", retry: 2 }, false).length === 0, "повторы не ограничены");
+      need(CRXSession.requeue([], step, true).length === 0, "верный ответ не повторяется");
+      return "ok";
+    });
+
+    await checkAsync("Учебник", "OCR страницы запускается один раз", async () => {
+      let runs = 0;
+      const work = async () => ++runs, key = "test:" + Date.now();
+      await Promise.all([CRXPdfReader.once(key, work), CRXPdfReader.once(key, work)]);
+      need(runs === 1, "повторный запуск");
+      return "ok";
+    });
+
+    await checkAsync("Синхронизация", "настройки", () => {
+      const box = document.createElement("div");
+      CRXSession.settings(box);
+      need(box.querySelector("[data-sync]") && box.querySelector("[data-auto]"), "нет управления синхронизацией");
+      need(box.querySelectorAll("[data-set-pal]").length === 4, "нужны 4 палитры");
+      return "ok";
+    });
+
     await checkAsync("Social", "контракт", () => {
       need(Social.validName("crx_user1") && !Social.validName("a b") && !Social.validName("<x>"), "проверка имени");
       need(!/[<>"']/.test(Social.clean({ a: `<img src="x" onerror='y'>` }).a), "разметка не вычищена");

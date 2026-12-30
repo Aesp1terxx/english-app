@@ -87,7 +87,6 @@
       <section class="c"><h2>Ударный режим: ${s.count} дн.</h2><p>${s.freeze ? "❄ Заморозка на этой неделе доступна" : "Заморозка на этой неделе потрачена"}</p><p class="m">${CRXVoice.say(s.count ? "streak" : "hello")}</p></section>
       <section class="c"><h2>Достижения: ${list.filter(b => b.done).length} из ${list.length}</h2><div class="badges">${list.map(b => `<div class="badge${b.done ? " on" : ""}" aria-label="${b.title}: ${b.done ? "открыто" : "закрыто"}"><b>${b.icon}</b>${b.title}</div>`).join("")}</div></section>
       <section class="c"><div class="tiles">${sectionButton("progress", "overview", "Прогресс")}${sectionButton("coach", "", "AI Coach")}${sectionButton("settings", "", "Настройки")}</div></section>`;
-    root.append(reminderBlock());
     window.Social?.mount(root);
     const again = () => render(root);
     root.querySelector("#pf-nick").onchange = e => { S.nick = e.target.value.trim(); save(); };
@@ -133,5 +132,5 @@
   }
   setInterval(tick, 30000);
   setTimeout(tick, 4000);
-  window.CRXProfile = { streak, badges, render };
+  window.CRXProfile = { reminderBlock, streak, badges, render };
 })();
