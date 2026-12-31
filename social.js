@@ -29,7 +29,8 @@
     root.querySelectorAll("[data-social]").forEach(el => el.remove());
     const box = document.createElement("section");
     box.className = "c"; box.dataset.social = "";
-    root.append(box);
+    const profile = root.querySelector(".pf");
+    if (profile) profile.after(box); else root.append(box);
     return box;
   }
   async function secretLink() {
@@ -39,13 +40,13 @@
   }
   const mine = async () => ok(await db().from("public_profiles").select("*").eq("user_id", await me()).maybeSingle());
 
-  async function publish(username, isPublic) {
+  async function publish(username, isPublic, bio = "") {
     const read = k => { try { return image(localStorage.getItem(k)); } catch (e) { return ""; } };
     const days = [...LangStore.all(S, "events", S.srs?.reviewEvents).map(e => Number(e.ts)), ...(S.practice?.attempts || []).map(a => Date.parse(a.timestamp))]
       .filter(t => t > 0).map(t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
     ok(await db().from("public_profiles").upsert({
       user_id: await me(), username, is_public: isPublic,
-      bio: (S.nick || "").slice(0, 200),
+      bio,
       avatar_data: read("crx-avatar") || null,
       banner_data: read("crx-banner") || null,
       levels: S.levels || {},
@@ -57,7 +58,7 @@
 
   const card = p => `${image(p.banner_data) ? `<img class="sc-banner" src="${p.banner_data}" alt="">` : ""}
     ${image(p.avatar_data) ? `<img class="sc-ava" src="${p.avatar_data}" alt="">` : ""}
-    <h2>${esc(p.bio || p.username)}</h2><p class="m">@${esc(p.username)}</p>
+    <h2>@${esc(p.username)}</h2>
     <p class="pill">EN · ${esc(p.levels?.en || "")} · SR · ${esc(p.levels?.sr || "")}</p><p>Серия: ${Number(p.streak) || 0} дн.</p>
     <p>${(Array.isArray(p.badges) ? p.badges : []).map(b => `<span class="pill">${esc(b.icon)} ${esc(b.title)}</span>`).join(" ")}</p>`;
 
@@ -98,13 +99,21 @@
 
   const mount = run(async root => {
     const box = slot(root);
-    if (!window.supabaseStore?.user) { box.innerHTML = '<p class="m">Друзья и публичный профиль доступны после входа и при наличии сети.</p>'; return; }
-    const row = await mine();
+    const nick = root.querySelector("#pf-nick"), submit = root.querySelector("[data-save]");
+    box.innerHTML = '<h2>Друзья</h2><p class="m">Для поиска друзей и управления видимостью нужен вход и доступ к сети.</p>';
+    submit.onclick = () => { S.nick = nick.value.trim(); save(); submit.textContent = "Сохранено"; };
+    nick.oninput = () => { submit.textContent = "Сохранить ник"; };
+    if (!window.supabaseStore?.user) return;
+    submit.disabled = true;
+    const row = await mine().finally(() => { submit.disabled = false; });
     if (!box.isConnected) return;
     const open = !!row?.is_public;
-    box.innerHTML = `<h2>Ник и друзья</h2>
-      <label>Уникальный ник (a–z, 0–9, _)<br><input data-name maxlength="24" value="${esc(row?.username || "")}"></label>
-      <div class="row"><button class="p" data-save>Сохранить ник</button>${row ? "<button data-copy>Скопировать ссылку на профиль</button>" : ""}</div>
+    if (row && document.activeElement !== nick) {
+      nick.value = row.username;
+      if (S.nick !== row.username) { S.nick = row.username; save(); }
+    }
+    box.innerHTML = `<h2>Друзья</h2>
+      ${row ? "<button data-copy>Скопировать ссылку на профиль</button>" : ""}
       <div class="row"><input data-find placeholder="Никнейм друга" aria-label="Никнейм друга"><button data-search>Найти</button></div><div data-list></div>`;
     const plate = root.querySelector("[data-privacy]"), note = root.querySelector("[data-privacy-note]");
     if (plate) {
@@ -113,21 +122,23 @@
       plate.setAttribute("aria-pressed", String(open));
       note.textContent = open ? "Находится по нику в поиске и по ссылке." : "Виден только по секретной ссылке, в поиске скрыт.";
       plate.onclick = run(async () => {
-        if (!row) return alert("Сначала придумай ник ниже и сохрани его.");
-        await publish(row.username, !open);
+        if (!row) return alert("Сначала придумай ник и сохрани его.");
+        await publish(row.username, !open, row.bio);
         await mount(root);
       });
     }
     const q = s => box.querySelector(s);
-    q("[data-save]").onclick = run(async () => {
-      const name = q("[data-name]").value.trim().toLowerCase();
+    submit.onclick = run(async () => {
+      const name = nick.value.trim().toLowerCase();
       if (!validName(name)) return alert("От 3 до 24 символов: a–z, 0–9, _.");
-      await publish(name, open);
+      await publish(name, open, row?.bio);
+      S.nick = nick.value = name; save();
+      submit.textContent = "Сохранено";
       await mount(root);
     });
     if (q("[data-copy]")) q("[data-copy]").onclick = run(async () => copy(open ? link("u", row.username) : await secretLink()));
     q("[data-search]").onclick = run(() => view(q("[data-find]").value.trim().toLowerCase()));
-    if (row) await publish(row.username, open);
+    if (row) await publish(row.username, open, row.bio);
     await friends(q("[data-list]"));
   });
 

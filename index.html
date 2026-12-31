@@ -59,7 +59,7 @@ const end=()=>{s.classList.add("out");setTimeout(()=>s.remove(),350)};setTimeout
 </div>
 </div>
 <div id="theme" class="c" hidden>
-<h2>Theme Studio</h2>
+<h2>Оформление и фон</h2>
 <div class="row"><button data-pal="obsidian">CR//X Obsidian</button><button data-pal="violet">Crystal Violet</button><button data-t="sage">Sage Minimal</button><button data-pal="paper">Paper Light</button></div><div class="row"><button data-t="bento">Без фона</button><button data-t="wall">Свой фон</button></div>
 <div class="row"><input type="file" id="wp" accept="image/*"><button id="grad">Градиент</button></div>
 <div class="row"><label class="m">Прозрачность карточек<br><input type="range" id="op" min="45" max="100"></label><label class="m">Затемнение фона<br><input type="range" id="dim" min="0" max="90"></label><label class="m">Размытие фона<br><input type="range" id="bl" min="0" max="30"></label></div>
@@ -101,14 +101,14 @@ new MutationObserver(draw).observe(root,{childList:true,subtree:true});draw()})(
 const { SW, LINK, TOP, UPG, PE, LES, SEEDV, PIT, SEEDN, SEEDC } = window.COURSE_CONTENT;
 const { SRS_DAY_MS, SRS_RATINGS, SRS_DEFAULTS, dayKey, uniqueIds, normalizeSrsInterval, calculateSrsInterval, normalizeSrsState, mergeSrsState, migrateCardSrs, cardsUi, reviewUi, cardTextKey, newCardId, hasCard, addCard, dueCards, dailyNewCards, reviewCounts, reviewStats, createReviewSession, ensureReviewSession, reviewSessionEntries, gradeCard, reviewCardMarkup, vReview, handleDailyReviewAction, cardIsDue, cardStatus, filteredCardEntries, refreshCardsDeck, renderCardsContent, handleCardsAction, vCards } = window.SrsEngine;
 
-const TABS=[["dashboard","Dashboard","⌂"],["learn","Learn","▤"],["practice","Practice","✎"],["vocabulary","Vocabulary","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Settings","⚙"],["profile","Профиль","◉"]];
+const TABS=[["dashboard","Dashboard","⌂"],["learn","Библиотека","▤"],["practice","Практика","✎"],["vocabulary","Словарь","▣"],["progress","Progress","↗"],["coach","AI Coach","✦"],["settings","Настройки","⚙"],["profile","Профиль","◉"]];
 window.SECTION_INFO={
   profile:{description:"Серия, достижения и твой стиль"},
   dashboard:{description:"Твой персональный учебный центр"},
-     learn:{description:"Уроки, юниты, свои материалы, заметки и разговорный английский",views:[["course","Курс"],["units","Юниты"],["materials","Мои материалы"],["notes","My Notes"],["slang","Learn Slang"]]},
-  practice:{description:"Интерактивная практика B1–B2",views:[["grammar","Grammar"],["vocabulary","Vocabulary"],["mixed","Mixed Practice"],["error-review","Error Review"],["reading","Reading"],["use-of-english","Use of English"],["writing","Writing"],["listening","Listening"],["speaking","Speaking"],["inbox","Saved Errors & Inbox"],["diagnostic","Диагностика"]]
+     learn:{description:"Уроки, юниты, свои материалы, заметки и разговорный английский",views:[["course","Уроки"],["units","Модули"],["materials","Мои материалы"],["notes","Мои заметки"],["slang","Разговорная речь"]]},
+  practice:{description:"Интерактивная практика B1–B2",views:[["grammar","Грамматика"],["vocabulary","Лексика"],["mixed","Смешанные задания"],["error-review","Ошибки в упражнениях"],["reading","Чтение"],["use-of-english","Словообразование"],["writing","Письмо"],["listening","Аудирование"],["speaking","Устная речь"],["inbox","Мои ошибки"],["diagnostic","Диагностика"]]
 },
-  vocabulary:{description:"Словарь и интервальное повторение",views:[["flashcards","Flashcards"],["my-vocabulary","My Vocabulary"],["srs","Spaced Repetition"]]},
+  vocabulary:{description:"Словарь и интервальное повторение",views:[["flashcards","Карточки"],["my-vocabulary","Мой словарь"],["srs","Повторение по расписанию"]]},
   progress:{description:"Динамика обучения и зоны роста",views:[["overview","Overview"],["readiness","Readiness"],
 ["skills","Skills"],["grammar-analytics","Grammar Analytics"],["vocabulary-analytics","Vocabulary Analytics"],["mistakes","Mistakes History"]]},
   coach:{description:"Персональная помощь с английским"},
@@ -116,7 +116,7 @@ window.SECTION_INFO={
 };
 Object.defineProperty(SECTION_INFO.coach,"description",{get:()=>`Персональная помощь с ${S.activeLang==="sr"?"сербским":"английским"}`});
 const userLevel=()=>S.levels?.[S.activeLang||"en"]||"A0";
-Object.defineProperty(SECTION_INFO.learn,"description",{get:()=>`Уровень ${userLevel()}: курс, юниты, свои материалы и заметки`});
+Object.defineProperty(SECTION_INFO.learn,"description",{get:()=>`Уровень ${userLevel()}: уроки, практика, словарь и диагностика`});
 Object.defineProperty(SECTION_INFO.practice,"description",{get:()=>`Интерактивная практика · ${userLevel()}`});
 const DEFAULT_VIEWS={learn:"course",practice:"grammar",vocabulary:"flashcards",progress:"overview"};
 const LEGACY_ROUTES=Object.assign(Object.create(null),{today:["dashboard",null],review:["vocabulary","srs"],cards:["vocabulary","flashcards"],notes:["learn","notes"],speak:["practice","speaking"],file:["learn","course"],inbox:["practice","inbox"]});
@@ -589,8 +589,8 @@ $("#op").onclick=()=>$("#sw").hidden=false;$("#nx").onclick=()=>{sw++;vSpeak()};
 $("#chk").onclick=()=>{const t=$("#sp").value.trim();if(!t)return;$("#so").hidden=false;ask(`Тема: ${tp}. Связки: ${ls.join("; ")}. Мой ответ:\n${t}\nИсправь все ошибки, покажи естественный вариант B2 и скажи, какие связки я использовала.`,$("#so"))};
 $("#mic").onclick=()=>{$("#so").hidden=false;$("#so").textContent="Диктовка пока недоступна. Пиши текстом или стилусом."};
 et()}
-function et(){const b=$("#et");if(!S.errors.length){b.innerHTML='<div class="m">Банк пуст. Добавь ошибки через Inbox.</div>';return}const e=S.errors[Math.floor(Math.random()*S.errors.length)];b.innerHTML=`<form id="legacy-error-form"><label for="legacy-error-answer">Исправь: <b>${esc(e.w)}</b></label><textarea id="legacy-error-answer" rows="2" required></textarea><div class="row"><button class="p" type="submit">Проверить</button><button id="nq" type="button">Другая ошибка</button></div></form><div id="legacy-error-feedback" class="out" role="status" hidden></div>`;$("#legacy-error-form").onsubmit=event=>{event.preventDefault();const answer=$("#legacy-error-answer").value.trim();if(!answer)return;const correct=PracticeEngine.gradeAnswer({answer:e.r},answer),feedback=$("#legacy-error-feedback");feedback.hidden=false;feedback.textContent=(correct?"Верно. ":"Не совсем. Правильный ответ: ")+e.r+(e.u?"\n"+e.u:"")};$("#nq").onclick=et}
-function vInbox(){$("#v").innerHTML=`${S.notes.length?"":`<div class="c"><p class="m">Заметок пока нет.</p>${sectionButton("learn","notes","Создать первую заметку")}</div>`}<div class="c"><h2>Inbox</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
+function et(){const b=$("#et");if(!S.errors.length){b.innerHTML='<div class="m">Банк пуст. Добавь ошибки через форму ниже.</div>';return}const e=S.errors[Math.floor(Math.random()*S.errors.length)];b.innerHTML=`<form id="legacy-error-form"><label for="legacy-error-answer">Исправь: <b>${esc(e.w)}</b></label><textarea id="legacy-error-answer" rows="2" required></textarea><div class="row"><button class="p" type="submit">Проверить</button><button id="nq" type="button">Другая ошибка</button></div></form><div id="legacy-error-feedback" class="out" role="status" hidden></div>`;$("#legacy-error-form").onsubmit=event=>{event.preventDefault();const answer=$("#legacy-error-answer").value.trim();if(!answer)return;const correct=PracticeEngine.gradeAnswer({answer:e.r},answer),feedback=$("#legacy-error-feedback");feedback.hidden=false;feedback.textContent=(correct?"Верно. ":"Не совсем. Правильный ответ: ")+e.r+(e.u?"\n"+e.u:"")};$("#nq").onclick=et}
+function vInbox(){$("#v").innerHTML=`${S.notes.length?"":`<div class="c"><p class="m">Заметок пока нет.</p>${sectionButton("learn","notes","Создать первую заметку")}</div>`}<div class="c"><h2>Добавить ошибки и слова</h2><div class="m">Вставь выжимку после разбора Zoom. Ошибки: «было → стало | правило». Слова: «слово — перевод — пример». Таблицы с | тоже понимаю.</div><textarea id="ib" rows="9"></textarea><div class="row"><button class="p" id="go">Разложить</button></div><div id="io" class="out" hidden></div></div>`;
 $("#go").onclick=()=>{let e=0,c=0,duplicateCards=0;$("#ib").value.split("\n").forEach(l=>{l=l.trim().replace(/^[-*•]\s*/,"");if(!l||/^\|?[\s:-]+\|/.test(l)&&!/[a-z]/i.test(l))return;if(l.includes("→")){const[a,rest=""]=l.split("→"),[r,u=""]=rest.split("|");if(a.trim()&&r.trim()){addErr(a.replace(/\|/g,"").trim(),r.trim(),u.trim());e++}}else{const p=(l.includes("|")?l.split("|"):l.split(/\s[—–-]\s/)).map(x=>x.trim()).filter(Boolean);if(p.length>=2){if(addCard(p[0],p.slice(1).join("\n")))c++;else duplicateCards++}}});$("#io").hidden=false;$("#io").textContent=`Добавлено: ошибок ${e}, карточек ${c}${duplicateCards?`, повторов пропущено ${duplicateCards}`:""}.`;$("#ib").value=""}}
 let unitNotice = "", materialNotice = "";
 
@@ -879,7 +879,7 @@ function vVocabulary(){cardsUi.mode=S.subview==="my-vocabulary"?"list":"study";i
 
 function vErrorReview(){
   vInbox();
-  $("#v").insertAdjacentHTML("afterbegin",`<div class="c"><div class="m">Saved mistakes</div><h2>Recall a correction</h2><p class="m">Сначала напиши исправление; ответ и объяснение появятся после проверки.</p><div id="et"></div><div class="row">${sectionButton("practice","error-review","Practice Engine errors")}</div></div>`);
+  $("#v").insertAdjacentHTML("afterbegin",`<div class="c"><div class="m">Мои ошибки</div><h2>Вспомни исправление</h2><p class="m">Сначала напиши исправление; ответ и объяснение появятся после проверки.</p><div id="et"></div><div class="row">${sectionButton("practice","error-review","Тренировать ошибки из упражнений")}</div></div>`);
   et();
 }
 function progressOverview(){
@@ -969,16 +969,21 @@ function bindAiCard(){
   $("#ai-test").onclick=async()=>{status.textContent="Проверяю…";status.textContent=(await AIAdapter.testConnection(read())).message};
 }
 function vSettings(){
-  queueMicrotask(() => S.tab === "settings" && CRXSession.settings($("#v")));
-  const email=activeUser&&activeUser.email?esc(activeUser.email):"Local device data";
+  queueMicrotask(() => {
+    if (S.tab !== "settings") return;
+    const root = $("#v");
+    CRXSession.settings(root);
+    if (!root.querySelector('input[type="time"]')) root.append(CRXProfile.reminderBlock());
+  });
+  const email=activeUser&&activeUser.email?esc(activeUser.email):"На этом устройстве";
   const on=slangOn();
-  $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Account</h2><p class="m">Signed in as</p><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Sign out</button>':'<button class="p" id="show-sign-in">Sign in</button>'}<p id="account-status" class="m" role="status"></p></section>
+  $("#v").innerHTML=`<div class="settings-grid"><section class="c"><h2>Аккаунт</h2><b>${email}</b><p class="m">${activeUser?"Данные синхронизируются с Supabase и сохраняются локально.":"Войдите, чтобы включить облачную синхронизацию."}</p>${activeUser?'<button id="sign-out">Выйти</button>':'<button class="p" id="show-sign-in">Войти</button>'}<p id="account-status" class="m" role="status"></p></section>
   <section class="c"><h2>Программа</h2><p class="m">Язык, цель, минуты в день и уровень.</p><button data-onboard>Настроить программу заново</button></section>
 <section class="c"><h2>Slang Mode</h2><p class="m">Выключен по умолчанию. Когда включён, в Practice появляется плашка Learn Slang, а раздел Learn получает разговорный словарь с пояснениями. Формальные задания не меняются.</p><p><b>Статус:</b> ${on?"включён":"выключен"}</p><button id="slang-toggle" class="${on?"s":"p"}" aria-pressed="${on}">${on?"Выключить Slang Mode":"Включить Slang Mode"}</button></section>
   <section class="c"><h2>Данные и резервные копии</h2><p class="m">Копия содержит все данные приложения (ключ eng), фон (eng-wall) и прогресс Practice. Импорт заменяет текущие данные; перед заменой автоматически скачивается копия текущих.</p><div class="row"><button class="p" id="backup-export">Экспорт данных (JSON)</button><button id="backup-import-btn">Импорт данных</button><button id="mistakes-csv">Ошибки (CSV)</button></div><input type="file" id="backup-file" accept="application/json,.json" hidden><p id="backup-status" class="m" role="status" aria-live="polite"></p><p class="m" id="persist-status"></p></section>
   <section class="c"><h2>Диагностика приложения</h2><p class="m">Проверяет контент (задания, ответы, юниты), миграции данных и ключевые экраны. Ничего не меняет в твоих данных.</p><div class="row"><button id="selftest-run">Проверить приложение</button></div><div id="selftest-out" aria-live="polite"></div></section>
   ${aiSettingsCard()}
-  <section class="c"><h2>Learning preferences</h2>`;
+  <div id="settings-theme-slot"></div></div>`;
     bindAiCard();
   const themeSlot=$("#settings-theme-slot");
   if(themeSlot&&themePanel){themeSlot.append(themePanel);themePanel.hidden=false}

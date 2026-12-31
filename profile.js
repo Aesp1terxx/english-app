@@ -77,19 +77,17 @@
   function render(root) {
     const s = streak(activity(S).days), list = badges(S), avatar = read("crx-avatar"), banner = read("crx-banner");
     const lang = S.activeLang || "en";
-    root.innerHTML = `<section class="c pf"><div class="pf-banner">${banner ? `<img src="${esc(banner)}" alt="">` : ""}</div>
+    root.innerHTML = `<div class="row pf-links">${sectionButton("settings", "", "⚙ Настройки")}${sectionButton("progress", "overview", "Прогресс")}${sectionButton("coach", "", "ИИ-помощник")}</div><section class="c pf"><div class="pf-banner">${banner ? `<img src="${esc(banner)}" alt="">` : ""}</div>
       <div class="pf-ava">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(S.avatarSymbol || "//")}</div>
-      <input id="pf-nick" maxlength="24" aria-label="Никнейм" placeholder="Твой никнейм" value="${esc(S.nick || "")}">
+      <div class="row pf-name"><input data-name id="pf-nick" maxlength="24" aria-label="Никнейм" placeholder="Твой никнейм" value="${esc(S.nick || "")}"><button data-save>Сохранить ник</button></div>
       <div class="row"><span class="pill">${lang.toUpperCase()} · ${esc(S.levels?.[lang] || "")}</span><span class="pill">Серия: ${s.count}</span><span class="pill">Друзей: <b data-friends>—</b></span></div>
       <button type="button" class="privacy" data-privacy disabled>Закрытый профиль</button><p class="m" data-privacy-note></p>
-      <div class="row"><label class="pf-file">Аватар<input type="file" accept="image/*" data-up="crx-avatar"></label><label class="pf-file">Баннер<input type="file" accept="image/*" data-up="crx-banner"></label></div>
-      <div class="row">${["//", "X", "◆", "✦"].map(x => `<button data-sym="${x}">${x}</button>`).join("")}<button data-reset>Убрать фото</button></div></section>
-      <section class="c"><h2>Ударный режим: ${s.count} дн.</h2><p>${s.freeze ? "❄ Заморозка на этой неделе доступна" : "Заморозка на этой неделе потрачена"}</p><p class="m">${CRXVoice.say(s.count ? "streak" : "hello")}</p></section>
-      <section class="c"><h2>Достижения: ${list.filter(b => b.done).length} из ${list.length}</h2><div class="badges">${list.map(b => `<div class="badge${b.done ? " on" : ""}" aria-label="${b.title}: ${b.done ? "открыто" : "закрыто"}"><b>${b.icon}</b>${b.title}</div>`).join("")}</div></section>
-      <section class="c"><div class="tiles">${sectionButton("progress", "overview", "Прогресс")}${sectionButton("coach", "", "AI Coach")}${sectionButton("settings", "", "Настройки")}</div></section>`;
+      <p>❄ Заморозка на этой неделе ${s.freeze ? "доступна" : "использована"}</p><details><summary>Изменить фото и баннер</summary><div class="row"><label class="pf-file">Аватар<input type="file" accept="image/*" data-up="crx-avatar"></label><label class="pf-file">Баннер<input type="file" accept="image/*" data-up="crx-banner"></label></div>
+      <div class="row">${["//", "X", "◆", "✦"].map(x => `<button data-sym="${x}">${x}</button>`).join("")}<button data-reset>Убрать фото</button></div></details></section>
+      <section class="c"><h2>Достижения: ${list.filter(b => b.done).length} из ${list.length}</h2><div class="badges">${list.map(b => `<div class="badge${b.done ? " on" : ""}" aria-label="${b.title}: ${b.done ? "открыто" : "закрыто"}"><b>${b.icon}</b>${b.title}</div>`).join("")}</div></section>`;
     window.Social?.mount(root);
     const again = () => render(root);
-    root.querySelector("#pf-nick").onchange = e => { S.nick = e.target.value.trim(); save(); };
+
     root.querySelectorAll("[data-up]").forEach(i => i.onchange = () => i.files[0] &&
       upload(i.files[0], i.dataset.up, ...(i.dataset.up === "crx-avatar" ? [256, 256] : [1200, 400]), again));
     root.querySelectorAll("[data-sym]").forEach(b => b.onclick = () => { S.avatarSymbol = b.dataset.sym; try { localStorage.removeItem("crx-avatar"); } catch (e) {} save(); again(); });

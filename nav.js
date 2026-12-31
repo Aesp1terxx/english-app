@@ -10,7 +10,8 @@
     return list.length ? `${list.length} ответов · ${Math.round(list.filter(a => a.correct).length / list.length * 100)}% верно` : "";
   }
   function hub(section) {
-    return `<div class="hub">${SECTION_INFO[section].views.filter(([k]) => k !== "hub").map(([k, label]) => {
+    if (section === "learn") return library();
+    return `<div class="hub">${SECTION_INFO[section].views.filter(([k]) => !["hub","error-review","inbox","diagnostic"].includes(k)).map(([k, label]) => {
       const [icon, text] = INFO[k] || ["→", ""];
       return `<button class="hub-card" data-section="${section}" data-subview="${k}"><i aria-hidden="true">${icon}</i><b>${label}</b><span class="m">${text}</span><small>${progress(k)}</small></button>`;
     }).join("")}</div>`;
@@ -20,15 +21,12 @@
     const view = views[section];
     views[section] = () => {
       const bar = document.getElementById("section-nav"), root = document.getElementById("v"), sr = S.activeLang === "sr";
-      const back = '<button data-subview="hub">← Назад</button>';
-      const own = section === "learn" ? "book" : "diagnostic";
-      bar.innerHTML = S.subview === own || (!sr && S.subview !== "hub") ? back : "";
+      const back = '<button data-section="learn" data-subview="hub">← Библиотека</button>';
+      bar.innerHTML = S.subview !== "hub" ? back : "";
       if (S.subview === "book" && section === "learn") return CRXPdfReader.render(root);
       if (S.subview === "diagnostic" && section === "practice") return CRXExpress.mount(root, sr ? null : view);
-      if (section === "learn" && S.subview === "hub") { root.innerHTML = library(); return; }
-      if (!sr && S.subview === "hub") { root.innerHTML = hub(section); return; }
+      if (S.subview === "hub" && (section === "learn" || !sr)) { root.innerHTML = library(); return; }
       view();
-      if (sr && section === "practice") root.insertAdjacentHTML("beforeend", '<div class="row"><button class="p" data-section="practice" data-subview="diagnostic">Экспресс-тест уровня</button></div>');
     };
   });
   ["learn", "practice"].forEach(section => {
@@ -53,12 +51,26 @@
     let book;
     try { book = JSON.parse(localStorage.getItem("crx-books")); } catch (e) {}
     if (!book?.pages?.length) return "";
-    return `<button class="hub-card resume" data-section="learn" data-subview="book"><b>Продолжить чтение</b><span class="m">${esc(book.title)} · стр. ${book.page + 1} из ${book.pages.length}</span></button>`;
+    return `<button class="hub-card resume" data-section="learn" data-subview="book"><b>Мой учебник · продолжить</b><span class="m">${esc(book.title)} · стр. ${book.page + 1} из ${book.pages.length}</span></button>`;
   }
   function library() {
-    const more = SECTION_INFO.learn.views.filter(([k]) => !["hub", "course", "book"].includes(k));
-    return `${reading()}<div class="hub">${tile("learn", "course", "▣", "Уроки", "Курс по порядку")}${tile("practice", "hub", "✎", "Практика", "Задания и разбор ошибок")}${tile("vocabulary", "flashcards", "❏", "Словарь", "Карточки и повторение")}${tile("learn", "book", "▥", "Мой учебник", "PDF или TXT")}</div>
-      ${S.activeLang === "sr" ? "" : `<div class="row">${more.map(([k, label]) => `<button data-section="learn" data-subview="${k}">${label}</button>`).join("")}</div>`}`;
+    const sr = S.activeLang === "sr";
+    const group = (title, items) => `<section class="library-group"><h2>${title}</h2><div class="hub">${items.join("")}</div></section>`;
+    const links = (section, keys) => keys.map(k => {
+      const label = SECTION_INFO[section].views.find(([key]) => key === k)?.[1];
+      const [icon, description] = INFO[k] || ["→", ""];
+      return tile(section, k, icon, label, description);
+    });
+    return group("Учебник и уроки", [
+      reading() || tile("learn", "book", "▥", "Мой учебник", "PDF или TXT"),
+      ...links("learn", sr ? ["course"] : ["course", "units", "materials", "notes", ...(slangOn() ? ["slang"] : [])])
+    ]) + group("Тренажёр и практика", sr
+      ? [tile("practice", "hub", "✎", "Практика", "Сербский язык")]
+      : links("practice", ["grammar","vocabulary","mixed","reading","use-of-english","writing","listening","speaking"]))
+      + group("Словарь и ошибки", [
+        ...links("vocabulary", ["my-vocabulary","flashcards","srs"]),
+        ...links("practice", ["inbox"])
+      ]) + group("Диагностика уровня", links("practice", ["diagnostic"]));
   }
   function logo() {
     const d = S.daily || {}, p = Math.min(1, (Number(d.spentSec) || 0) / (Number(d.goalSec) || 600));
@@ -74,7 +86,7 @@
     ["nav", "bottom-nav"].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = html; });
     const root = document.getElementById("v");
     document.getElementById("crx-back")?.remove();
-    const to = S.tab === "vocabulary" || (S.tab === "practice" && S.subview === "hub") ? ["learn", "hub", "Библиотека"]
+    const to = S.tab === "vocabulary" || (S.tab === "practice" && S.activeLang === "sr" && S.subview === "hub") ? ["learn", "hub", "Библиотека"]
       : ["progress", "coach", "settings"].includes(S.tab) ? ["profile", "", "Я"] : null;
     if (to) {
       const back = document.createElement("button");

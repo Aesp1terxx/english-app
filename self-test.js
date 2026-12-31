@@ -599,6 +599,11 @@
       ["learn", "practice"].forEach(section => {
         const box = document.createElement("div");
         box.innerHTML = CRXHub.html(section);
+        if (section === "learn") {
+          need(box.querySelectorAll(".library-group").length === 4, "нет четырёх групп");
+          need(box.querySelectorAll('[data-subview="book"]').length === 1, "дубли учебника");
+          need(box.querySelectorAll('[data-subview="error-review"],[data-subview="inbox"]').length === 1, "дубли ошибок");
+        }
         need(box.querySelectorAll(".hub-card[data-subview]").length > 1, "пустой Hub: " + section);
       });
       return "ok";
@@ -641,6 +646,28 @@
 
     await checkAsync("Speaking", "язык диктовки", () => {
       need(CRXDictationLang("en") === "en-US" && CRXDictationLang("sr") === "sr-RS", "неверный язык");
+      return "ok";
+    });
+
+    await checkAsync("Учебник", "доска, заметки и проверка ответов", () => {
+      const reader = CRXPdfReader, box = document.createElement("div");
+      const book = { id: "sample", page: 0, pages: ["", ""] };
+      box.innerHTML = reader.board(book, "sr");
+      for (const attr of ["prev","next","plus","minus","text","tasks","ai","prompt","note","send","word","translation","add"]) {
+        need(box.querySelector("[data-" + attr + "]"), "нет элемента " + attr);
+      }
+      need(reader.noteKey(book) !== reader.noteKey({ ...book, page: 1 }) &&
+        reader.noteKey(book) !== reader.noteKey({ ...book, id: "other" }), "заметки пересекаются");
+      const tasks = reader.localTasks("1a First example only.\n2a The little girl quickly opened the window.\n2b Last example only.", "Дай вопросы по упр. 2a");
+      need(tasks.length === 5 && tasks.every(t => !t.question.includes("example")), "не выбрано упражнение");
+      const out = box.querySelector("[data-out]");
+      reader.showTasks(out, reader.parseTasks(JSON.stringify(tasks)));
+      out.querySelector("input").value = " " + tasks[0].answer.toUpperCase();
+      out.querySelector("button").click();
+      need(out.querySelector("span").textContent === "Верно", "ответ не проверен");
+      let rejected = false;
+      try { reader.parseTasks('[{"question":"?"}]'); } catch { rejected = true; }
+      need(rejected, "приняты вопросы без ответов");
       return "ok";
     });
 
